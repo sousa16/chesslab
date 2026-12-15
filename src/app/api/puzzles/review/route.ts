@@ -175,6 +175,9 @@ export async function POST(request: NextRequest) {
     let priorState: CardState;
     let resolvedPuzzleId: string;
     let puzzleThemes: string[] = [];
+    // Custom (user-imported) puzzles have no real rating, so solving them
+    // must not move the adaptive difficulty controllers.
+    let isCustomPuzzle = false;
 
     if (reviewId) {
       const existing = await prisma.puzzleReview.findUnique({
@@ -189,7 +192,7 @@ export async function POST(request: NextRequest) {
           phase: true,
           learningStepIndex: true,
           lastReviewDate: true,
-          puzzle: { select: { themes: true } },
+          puzzle: { select: { themes: true, ownerId: true } },
         },
       });
       if (!existing) {
@@ -209,14 +212,18 @@ export async function POST(request: NextRequest) {
       };
       resolvedPuzzleId = existing.puzzleId;
       puzzleThemes = existing.puzzle.themes;
+      isCustomPuzzle = existing.puzzle.ownerId != null;
     } else {
       const puzzle = await prisma.puzzle.findUnique({
         where: { id: puzzleId },
-        select: { id: true, themes: true },
+        select: { id: true, themes: true, ownerId: true },
       });
-      if (!puzzle) {
+      // Another user's custom puzzle reads as not found, so ids can't be
+      // probed for existence.
+      if (!puzzle || (puzzle.ownerId != null && puzzle.ownerId !== user.id)) {
         return NextResponse.json({ error: "Puzzle not found" }, { status: 404 });
       }
+      isCustomPuzzle = puzzle.ownerId != null;
       priorState = {
         interval: 0,
         easeFactor: defaultSM2Config.startingEase,
@@ -266,7 +273,9 @@ export async function POST(request: NextRequest) {
         select: { id: true },
       }),
       recordDailyActivity(user.id, isCorrect, timeSpentMs),
-      advanceAdaptiveState(user.id, isCorrect, puzzleThemes),
+      isCustomPuzzle
+        ? Promise.resolve()
+        : advanceAdaptiveState(user.id, isCorrect, puzzleThemes),
     ]);
 
     return NextResponse.json({

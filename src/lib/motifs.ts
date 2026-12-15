@@ -65,3 +65,13 @@ export const MOTIF_LABELS: Record<CanonicalMotif, string> = {
 export function isCanonicalMotif(s: string): s is CanonicalMotif {
   return MOTIF_SET.has(s);
 }
+
+/** Drill motif for a drill over one of the user's own (custom) sets. */
+export const CUSTOM_DRILL_MOTIF = "custom";
+
+/** Display label for a drill: its motif, or its set name for custom drills. */
+export function formatDrillLabel(motif: string, setName?: string | null): string {
+  if (motif === CUSTOM_DRILL_MOTIF) return setName || "My set";
+  if (motif === "mixed") return "Mixed";
+  return MOTIF_LABELS[motif as CanonicalMotif] ?? motif;
+}

@@ -24,21 +24,26 @@ import {
 import { useNavTransition } from "@/components/NavProgress";
 import { Button } from "@/components/ui/button";
 import { PuzzleBoard, type PuzzleBoardHandle } from "@/components/PuzzleBoard";
-import { MOTIF_LABELS, type CanonicalMotif } from "@/lib/motifs";
+import { formatDrillLabel } from "@/lib/motifs";
+import { parsePuzzleMoves } from "@/lib/puzzleMoves";
 
 interface PuzzleData {
   id: string;
-  lichessId: string;
+  lichessId: string | null;
   fen: string;
   moves: string;
   rating: number;
   themes: string[];
   categories: string[];
+  // Set only for the user's own imported puzzles.
+  setName?: string | null;
+  notes?: string | null;
 }
 
 interface SessionData {
   id: string;
   motif: string;
+  setName?: string | null;
   size: number;
   cycle: number;
   targetCycles: number;
@@ -73,11 +78,6 @@ function formatMs(ms: number | null): string {
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
   return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
-function formatMotif(motif: string): string {
-  if (motif === "mixed") return "Mixed";
-  return MOTIF_LABELS[motif as CanonicalMotif] ?? motif;
 }
 
 export default function DrillSessionClient({ drillId }: { drillId: string }) {
@@ -273,7 +273,7 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
     );
   }
 
-  const movesArr = puzzle.moves.split(" ").filter(Boolean);
+  const movesArr = parsePuzzleMoves(puzzle.moves);
   const orientation = computeOrientation(puzzle.fen, movesArr[0]);
   const solutionSan = computeSolutionSan(puzzle.fen, movesArr);
 
@@ -295,7 +295,7 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
         </Button>
         <div className="text-center min-w-0">
           <p className="text-sm font-medium text-foreground truncate">
-            {formatMotif(session.motif)} drill
+            {formatDrillLabel(session.motif, session.setName)} drill
           </p>
           <p className="text-[11px] text-muted-foreground tabular-nums">
             Cycle {session.cycle}/{session.targetCycles} · Puzzle{" "}
@@ -375,6 +375,11 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
               <p className="text-base font-mono font-bold text-foreground break-words">
                 {solutionSan.join(" ")}
               </p>
+              {puzzle.notes && (
+                <p className="text-xs text-muted-foreground mt-1 break-words">
+                  {puzzle.notes}
+                </p>
+              )}
             </div>
           )}
         </div>

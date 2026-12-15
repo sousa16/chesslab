@@ -6,12 +6,15 @@
 
 */
 -- AlterTable
+-- lastReviewDate, learningStepIndex and phase were already added by
+-- 20260124174005_add_sm2_fields; IF NOT EXISTS keeps this migration
+-- replayable on a fresh database (it used to fail there with 42701).
 ALTER TABLE "RepertoireEntry" DROP COLUMN "name",
 DROP COLUMN "notes",
-ADD COLUMN     "lastReviewDate" TIMESTAMP(3),
-ADD COLUMN     "learningStepIndex" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN IF NOT EXISTS "lastReviewDate" TIMESTAMP(3),
+ADD COLUMN IF NOT EXISTS "learningStepIndex" INTEGER NOT NULL DEFAULT 0,
 ADD COLUMN     "openingId" TEXT,
-ADD COLUMN     "phase" TEXT NOT NULL DEFAULT 'learning';
+ADD COLUMN IF NOT EXISTS "phase" TEXT NOT NULL DEFAULT 'learning';
 
 -- CreateTable
 CREATE TABLE "Opening" (

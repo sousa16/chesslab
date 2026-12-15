@@ -46,6 +46,7 @@ export async function pickDrillPuzzles(opts: {
       SELECT p.id
       FROM "Puzzle" p
       WHERE p.themes && ARRAY[${motif}]::text[]
+        AND p."ownerId" IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM "PuzzleReview" r
           WHERE r."puzzleId" = p.id AND r."userId" = ${userId}
@@ -59,7 +60,8 @@ export async function pickDrillPuzzles(opts: {
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT p.id
     FROM "Puzzle" p
-    WHERE NOT EXISTS (
+    WHERE p."ownerId" IS NULL
+      AND NOT EXISTS (
         SELECT 1 FROM "PuzzleReview" r
         WHERE r."puzzleId" = p.id AND r."userId" = ${userId}
       )

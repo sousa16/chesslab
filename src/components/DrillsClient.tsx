@@ -14,18 +14,19 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, Plus, Repeat2, Trash2 } from "lucide-react";
+import { ChevronLeft, Library, Plus, Repeat2, Trash2 } from "lucide-react";
 import { useNavTransition } from "@/components/NavProgress";
 import { Button } from "@/components/ui/button";
 import {
   CANONICAL_MOTIFS,
   MOTIF_LABELS,
-  type CanonicalMotif,
+  formatDrillLabel,
 } from "@/lib/motifs";
 
 interface DrillSummary {
   id: string;
   motif: string;
+  setName?: string | null;
   size: number;
   cycle: number;
   targetCycles: number;
@@ -47,11 +48,6 @@ const SIZES: Array<{ value: 20 | 50 | 100; label: string; hint: string }> = [
   { value: 50, label: "50 puzzles", hint: "Standard (~45 min/cycle)" },
   { value: 100, label: "100 puzzles", hint: "Serious (~90 min/cycle)" },
 ];
-
-function formatMotif(motif: string): string {
-  if (motif === "mixed") return "Mixed";
-  return MOTIF_LABELS[motif as CanonicalMotif] ?? motif;
-}
 
 function formatMs(ms: number | null): string {
   if (ms === null) return "—";
@@ -198,13 +194,21 @@ export default function DrillsClient() {
           {error && (
             <p className="text-xs text-rose-400/90 leading-snug">{error}</p>
           )}
-          <Button
-            onClick={handleCreate}
-            disabled={creating}
-            className="btn-primary-gradient">
-            <Plus size={16} className="mr-2" />
-            {creating ? "Creating…" : "Create drill"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={handleCreate}
+              disabled={creating}
+              className="btn-primary-gradient">
+              <Plus size={16} className="mr-2" />
+              {creating ? "Creating…" : "Create drill"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => navigate("/tactics/sets")}>
+              <Library size={16} className="mr-2" />
+              My sets (your own positions)
+            </Button>
+          </div>
         </section>
 
         <section className="space-y-3">
@@ -223,7 +227,7 @@ export default function DrillsClient() {
                 className="glass-card rounded-xl p-4 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-foreground">
-                    {formatMotif(d.motif)} · {d.size} puzzles
+                    {formatDrillLabel(d.motif, d.setName)} · {d.size} puzzles
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Cycle {d.cycle}/{d.targetCycles} · Position {d.position}/
@@ -285,7 +289,7 @@ export default function DrillsClient() {
                     className="glass-card rounded-xl p-4 flex items-center justify-between gap-3 opacity-80">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-foreground">
-                        {formatMotif(d.motif)} · {d.size} puzzles
+                        {formatDrillLabel(d.motif, d.setName)} · {d.size} puzzles
                       </p>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         Baseline {formatMs(d.baselineMs)} → final{" "}

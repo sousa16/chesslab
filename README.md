@@ -41,6 +41,12 @@ A personal chess training app for serious improvement. Build your opening repert
 - On graduation all puzzles enter the SRS in exponential phase at 14d, so the pattern doesn't decay — Woodpecker burns it in, SRS keeps it alive.
 - Per-cycle wall time is tracked; the UI shows baseline-vs-current ratio so the speedup curve is visible session over session.
 
+### My sets (`/tactics/sets`)
+
+- Import your own positions — book exercises, key endgames — into named sets. Either one position at a time (FEN + solution in SAN, plus an optional note shown after solving) or a bulk paste of PGN games that each carry a `[FEN "..."]` header; comments and side variations are ignored, and games that fail to parse are listed with the reason.
+- Drill a set with the same Woodpecker cycle as above, in import (book) order: pick where to start and how many (1–100). Graduated puzzles enter the SRS and come back in Tactics when due.
+- Custom puzzles are private to their owner, never enter the Lichess puzzle pools, and never move your adaptive difficulty rating.
+
 ### Gap analysis (`/gaps`)
 
 - Pulls your recent games from **chess.com** and/or **Lichess**, filters by time class + rating, and replays each game in the browser to find the first position where you had no saved response.

@@ -5,7 +5,10 @@
  * shows active ones for resume and the last few completed for satisfaction
  * (cycle-time-shrinkage is the addictive part of Woodpecker).
  *
- * POST → create a new drill. Body: { motif: string, size: 20|50|100 }.
+ * POST → create a new drill. Body: { motif: string, size: 20|50|100 },
+ *   or, for one of the user's own sets: { setName, start?, size: 1..100 }
+ *   where start is the 1-based position in the set to begin from.
+ *   Custom-set drills take puzzles in book order, seen or not.
  *   - motif is a canonical motif name or "mixed".
  *   - size is the number of puzzles in the set. 50 is the documented sweet
  *     spot for sub-2000 players (Smith & Tikkanen 2018) but we let the user
@@ -16,7 +19,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isCanonicalMotif } from "@/lib/motifs";
+import { CUSTOM_DRILL_MOTIF, isCanonicalMotif } from "@/lib/motifs";
 import { pickDrillPuzzles } from "@/lib/drillSelection";
 
 const ALLOWED_SIZES = new Set([20, 50, 100]);
@@ -60,6 +63,11 @@ export async function POST(request: NextRequest) {
     const userId = session.user.id;
 
     const body = await request.json();
+
+    if (typeof body.setName === "string") {
+      return createCustomSetDrill(userId, body);
+    }
+
     const motif = typeof body.motif === "string" ? body.motif : null;
     const size = typeof body.size === "number" ? body.size : null;
 
@@ -105,9 +113,62 @@ export async function POST(request: NextRequest) {
   }
 }
 
+const MAX_CUSTOM_DRILL_SIZE = 100;
+
+async function createCustomSetDrill(
+  userId: string,
+  body: { setName: string; start?: unknown; size?: unknown },
+) {
+  const setName = body.setName.trim();
+  const size = typeof body.size === "number" ? body.size : NaN;
+  const start = typeof body.start === "number" ? body.start : 1;
+  if (!setName) {
+    return NextResponse.json({ error: "setName is required" }, { status: 400 });
+  }
+  if (!Number.isInteger(size) || size < 1 || size > MAX_CUSTOM_DRILL_SIZE) {
+    return NextResponse.json(
+      { error: `size must be between 1 and ${MAX_CUSTOM_DRILL_SIZE}` },
+      { status: 400 },
+    );
+  }
+  if (!Number.isInteger(start) || start < 1) {
+    return NextResponse.json(
+      { error: "start must be a positive whole number" },
+      { status: 400 },
+    );
+  }
+
+  const rows = await prisma.puzzle.findMany({
+    where: { ownerId: userId, setName },
+    orderBy: { setOrder: "asc" },
+    skip: start - 1,
+    take: size,
+    select: { id: true },
+  });
+  if (rows.length === 0) {
+    return NextResponse.json(
+      { error: "No puzzles in that set from that position" },
+      { status: 422 },
+    );
+  }
+
+  const drill = await prisma.drillSession.create({
+    data: {
+      userId,
+      motif: CUSTOM_DRILL_MOTIF,
+      setName,
+      // A set's last chunk can be shorter than requested.
+      size: rows.length,
+      puzzleIds: rows.map((r) => r.id),
+    },
+  });
+  return NextResponse.json(serializeSession(drill));
+}
+
 function serializeSession(d: {
   id: string;
   motif: string;
+  setName: string | null;
   size: number;
   cycle: number;
   targetCycles: number;
@@ -121,6 +182,7 @@ function serializeSession(d: {
   return {
     id: d.id,
     motif: d.motif,
+    setName: d.setName,
     size: d.size,
     cycle: d.cycle,
     targetCycles: d.targetCycles,

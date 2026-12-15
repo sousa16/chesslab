@@ -51,6 +51,8 @@ export async function GET(_req: Request, ctx: RouteContext) {
             rating: p.rating,
             themes: p.themes,
             categories: p.categories,
+            setName: p.setName,
+            notes: p.notes,
           };
         }
       }
@@ -99,6 +101,7 @@ export async function DELETE(_req: Request, ctx: RouteContext) {
 function serialize(d: {
   id: string;
   motif: string;
+  setName: string | null;
   size: number;
   cycle: number;
   targetCycles: number;
@@ -112,6 +115,7 @@ function serialize(d: {
   return {
     id: d.id,
     motif: d.motif,
+    setName: d.setName,
     size: d.size,
     cycle: d.cycle,
     targetCycles: d.targetCycles,

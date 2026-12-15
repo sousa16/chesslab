@@ -50,17 +50,21 @@ import {
   type CanonicalMotif,
 } from "@/lib/motifs";
 import type { ReviewResponse } from "@/lib/sm2";
+import { parsePuzzleMoves } from "@/lib/puzzleMoves";
 import { recordReview } from "@/lib/statsCache";
 import type { AnalysisResponse } from "@/app/api/analysis/route";
 
 interface PuzzleData {
   id: string;
-  lichessId: string;
+  lichessId: string | null;
   fen: string;
   moves: string;
   rating: number;
   themes: string[];
   categories: string[];
+  // Set only for the user's own imported puzzles.
+  setName?: string | null;
+  notes?: string | null;
 }
 
 interface ReviewData {
@@ -520,7 +524,7 @@ export default function TacticsClient() {
     );
   }
 
-  const movesArr = puzzle.moves.split(" ").filter(Boolean);
+  const movesArr = parsePuzzleMoves(puzzle.moves);
   const orientation = computeOrientation(puzzle.fen, movesArr[0]);
   const solutionSan = computeSolutionSan(puzzle.fen, movesArr);
 
@@ -690,10 +694,12 @@ export default function TacticsClient() {
             </div>
             <div className="min-w-0">
               <h2 className="text-lg font-semibold text-foreground truncate">
-                Puzzle #{puzzle.lichessId}
+                {puzzle.lichessId
+                  ? `Puzzle #${puzzle.lichessId}`
+                  : (puzzle.setName ?? "My puzzle")}
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Rating {puzzle.rating}
+                {puzzle.lichessId ? `Rating ${puzzle.rating}` : "From your sets"}
                 {focusMotif && (
                   <>
                     {" · "}

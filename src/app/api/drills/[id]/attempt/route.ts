@@ -176,6 +176,8 @@ export async function POST(request: NextRequest, ctx: RouteContext) {
             rating: p.rating,
             themes: p.themes,
             categories: p.categories,
+            setName: p.setName,
+            notes: p.notes,
           };
         }
       }
@@ -185,6 +187,7 @@ export async function POST(request: NextRequest, ctx: RouteContext) {
       session: {
         id: updated.id,
         motif: updated.motif,
+        setName: updated.setName,
         size: updated.size,
         cycle: updated.cycle,
         targetCycles: updated.targetCycles,

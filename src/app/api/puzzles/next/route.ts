@@ -72,7 +72,15 @@ export async function GET(request: NextRequest) {
     const dueReviewWhere = {
       userId,
       nextReviewDate: { lte: now },
-      puzzle: { categories: { hasSome: prefs.enabledCategories } },
+      // Custom (user-imported) puzzles carry no categories, so they are
+      // matched by ownership instead: once a custom drill graduates its
+      // puzzles into the SRS, they come back here when due.
+      puzzle: {
+        OR: [
+          { categories: { hasSome: prefs.enabledCategories } },
+          { ownerId: userId },
+        ],
+      },
       ...(excludeIds.length > 0 ? { puzzleId: { notIn: excludeIds } } : {}),
     } satisfies Prisma.PuzzleReviewWhereInput;
 
@@ -137,6 +145,7 @@ export async function GET(request: NextRequest) {
         SELECT p.id, p."lichessId", p.fen, p.moves, p.rating, p.themes, p.categories
         FROM "Puzzle" p
         WHERE p.categories && ${prefs.enabledCategories}::text[]
+          AND p."ownerId" IS NULL
           ${themeFilter}
           AND p.id <> ALL (${excludeIds}::text[])
           AND NOT EXISTS (
@@ -251,12 +260,14 @@ async function resolveCandidates(
 
 function serializePuzzle(p: {
   id: string;
-  lichessId: string;
+  lichessId: string | null;
   fen: string;
   moves: string;
   rating: number;
   themes: string[];
   categories: string[];
+  setName?: string | null;
+  notes?: string | null;
 }) {
   return {
     id: p.id,
@@ -266,6 +277,8 @@ function serializePuzzle(p: {
     rating: p.rating,
     themes: p.themes,
     categories: p.categories,
+    setName: p.setName ?? null,
+    notes: p.notes ?? null,
   };
 }
 

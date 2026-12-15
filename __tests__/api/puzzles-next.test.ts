@@ -88,6 +88,25 @@ describe("GET /api/puzzles/next", () => {
     );
   });
 
+  it("keeps custom puzzles out of the new-puzzle pool but includes the user's own in the due queue", async () => {
+    mockPrisma.puzzleReview.findFirst.mockResolvedValue(null);
+    mockPrisma.puzzleReview.count.mockResolvedValue(0);
+
+    await GET(new NextRequest("http://localhost/api/puzzles/next"));
+
+    const dueWhere = (mockPrisma.puzzleReview.findFirst as jest.Mock).mock
+      .calls[0][0].where;
+    expect(dueWhere.puzzle.OR).toEqual(
+      expect.arrayContaining([{ ownerId: "user-1" }]),
+    );
+    const sqlCalls = (mockPrisma.$queryRaw as jest.Mock).mock.calls;
+    expect(sqlCalls.length).toBeGreaterThan(0);
+    for (const call of sqlCalls) {
+      const sqlText = (call[0] as TemplateStringsArray).join("?");
+      expect(sqlText).toContain('p."ownerId" IS NULL');
+    }
+  });
+
   it("returns empty when no due or new puzzles", async () => {
     mockPrisma.puzzleReview.findFirst.mockResolvedValue(null);
     mockPrisma.puzzleReview.count.mockResolvedValue(0);

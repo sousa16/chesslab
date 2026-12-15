@@ -54,6 +54,7 @@ model User {
   puzzlePrefs    UserPuzzlePrefs?
   motifRatings   UserMotifRating[]
   drillSessions  DrillSession[]
+  customPuzzles  Puzzle[]
 }
 
 model VerificationToken {
@@ -163,8 +164,12 @@ model DailyActivity {
 
 model Puzzle {
   id         String         @id @default(cuid())
-  lichessId  String         @unique
+  // Null for user-imported (custom) puzzles; set for the Lichess catalog.
+  lichessId  String?        @unique
   fen        String
+  // Space-separated UCI. moves[0] is the opponent's setup move (Lichess
+  // convention); custom puzzles have no setup move and store "-" there.
+  // Always read through parsePuzzleMoves().
   moves      String
   rating     Int
   popularity Int            @default(0)
@@ -173,7 +178,17 @@ model Puzzle {
   createdAt  DateTime       @default(now())
   reviews    PuzzleReview[]
 
+  // Custom puzzles: private to ownerId, grouped into named sets in
+  // import order. Null ownerId means a shared Lichess catalog puzzle;
+  // every catalog query must filter on `ownerId IS NULL`.
+  ownerId    String?
+  owner      User?          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  setName    String?
+  setOrder   Int?
+  notes      String?
+
   @@index([rating])
+  @@index([ownerId, setName, setOrder])
   @@index([categories(ops: ArrayOps)], type: Gin)
   @@index([themes(ops: ArrayOps)], type: Gin)
 }
@@ -271,8 +286,10 @@ model DrillSession {
   userId String
 
   // Canonical motif name from src/lib/motifs.ts, or "mixed" for cross-motif
-  // sets. The puzzle set is frozen at creation time.
+  // sets, or "custom" for a drill over one of the user's own sets
+  // (setName then names it). The puzzle set is frozen at creation time.
   motif        String
+  setName      String?
   size         Int
   puzzleIds    String[]
   cycle        Int @default(1)

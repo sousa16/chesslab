@@ -197,6 +197,45 @@ describe("POST /api/puzzles/review", () => {
     );
   });
 
+  it("treats another user's custom puzzle as not found", async () => {
+    (mockPrisma.puzzle.findUnique as jest.Mock).mockResolvedValue({
+      id: "custom-1",
+      themes: [],
+      ownerId: "user-2",
+    });
+    const res = await POST(
+      makeRequest({ puzzleId: "custom-1", response: "easy" }),
+    );
+    expect(res.status).toBe(404);
+    expect(mockPrisma.puzzleReview.upsert).not.toHaveBeenCalled();
+  });
+
+  it("schedules the user's own custom puzzle without touching difficulty ratings", async () => {
+    (mockPrisma.puzzle.findUnique as jest.Mock).mockResolvedValue({
+      id: "custom-1",
+      themes: [],
+      ownerId: "user-1",
+    });
+    const res = await POST(
+      makeRequest({ puzzleId: "custom-1", response: "easy" }),
+    );
+    expect(res.status).toBe(200);
+    expect(mockPrisma.puzzleReview.upsert).toHaveBeenCalled();
+    expect(mockPrisma.userPuzzlePrefs.upsert).not.toHaveBeenCalled();
+    expect(mockPrisma.userPuzzlePrefs.update).not.toHaveBeenCalled();
+    expect(mockPrisma.userMotifRating.upsert).not.toHaveBeenCalled();
+  });
+
+  it("still updates difficulty ratings for catalog puzzles", async () => {
+    (mockPrisma.puzzle.findUnique as jest.Mock).mockResolvedValue({
+      id: "puz-1",
+      themes: ["fork"],
+      ownerId: null,
+    });
+    await POST(makeRequest({ puzzleId: "puz-1", response: "easy" }));
+    expect(mockPrisma.userPuzzlePrefs.upsert).toHaveBeenCalled();
+  });
+
   it("returns 500 when the database throws unexpectedly", async () => {
     (mockPrisma.puzzle.findUnique as jest.Mock).mockRejectedValue(
       new Error("db down"),

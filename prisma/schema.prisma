@@ -55,6 +55,9 @@ model User {
   motifRatings   UserMotifRating[]
   drillSessions  DrillSession[]
   customPuzzles  Puzzle[]
+  planItems      PlanItem[]
+  planWeekNotes  PlanWeekNote[]
+  apiKeys        ApiKey[]
 }
 
 model VerificationToken {
@@ -332,4 +335,57 @@ model DrillAttempt {
 enum PieceColor {
   White
   Black
+}
+
+// One to-do in the weekly training planner. `date` is a calendar day
+// (no time zone): the client sends its local date. Categories and limits
+// live in src/lib/plan.ts.
+model PlanItem {
+  id          String    @id @default(cuid())
+  userId      String
+  date        DateTime  @db.Date
+  category    String
+  title       String
+  minutes     Int?
+  notes       String?
+  // todo | done | skipped
+  status      String    @default("todo")
+  // Position within the day, ascending.
+  order       Int       @default(0)
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date])
+}
+
+// Free-text review notes for a planner week. weekStart is that week's Monday.
+model PlanWeekNote {
+  id        String   @id @default(cuid())
+  userId    String
+  weekStart DateTime @db.Date
+  notes     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekStart])
+}
+
+// Personal API key for the chesslab connector (MCP endpoint). Only a
+// SHA-256 hash of the key is stored; the key itself is shown once.
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  // First characters of the key, shown in Settings to tell keys apart.
+  prefix     String
+  keyHash    String    @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

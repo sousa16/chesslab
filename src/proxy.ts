@@ -88,7 +88,7 @@ function applyApiRateLimits(request: NextRequest): NextResponse | null {
 
 // ── Auth gate ────────────────────────────────────────────────────────────
 
-const protectedRoutes = ["/home", "/repertoire", "/training", "/build"];
+const protectedRoutes = ["/home", "/repertoire", "/training", "/build", "/plan"];
 
 async function applyAuthGate(
   request: NextRequest,

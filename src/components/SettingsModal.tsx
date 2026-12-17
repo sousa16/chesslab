@@ -25,6 +25,7 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { ConnectorKeys } from "@/components/ConnectorKeys";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -511,6 +512,14 @@ export function SettingsModal({ open, onOpenChange }: SettingsModalProps) {
                     </select>
                   </div>
                 </div>
+              </section>
+
+              {/* Connector */}
+              <section>
+                <h2 className="text-xs sm:text-sm font-medium text-muted-foreground uppercase tracking-wider mb-3">
+                  Connector
+                </h2>
+                <ConnectorKeys />
               </section>
 
               <Separator />

@@ -47,6 +47,26 @@ A personal chess training app for serious improvement. Build your opening repert
 - Drill a set with the same Woodpecker cycle as above, in import (book) order: pick where to start and how many (1–100). Graduated puzzles enter the SRS and come back in Tactics when due.
 - Custom puzzles are private to their owner, never enter the Lichess puzzle pools, and never move your adaptive difficulty rating.
 
+### Training plan (`/plan`)
+
+- A weekly to-do list, Monday to Sunday. Each item has a day, a category (tactics, endgames, calculation, plans, openings, games, review, other), a title, optional minutes and notes, and a status: to do, done or skipped.
+- The week summary shows done vs planned minutes per category, next to what chesslab recorded on its own that week (puzzle and opening reviews, accuracy, minutes, finished drills).
+- **Copy last week** fills an empty week with the previous week's items, on the same weekdays, as to-do. Week notes hold your review of how the week went.
+
+### Connector (`/api/mcp`)
+
+An MCP (Model Context Protocol) server, so Claude can plan and review your training week and work on your repertoire with you.
+
+- Create a personal API key in **Settings → Connector**. It's shown once; only its hash is stored, and you can revoke it there at any time.
+- Tools: `get_week_plan`, `review_weeks`, `add_plan_items`, `update_plan_item`, `delete_plan_items`, `copy_week`, `set_week_note`, `get_repertoire` (every line with its opening and how well you know it), `find_repertoire_gaps` (from your chess.com / Lichess games), `add_repertoire_line` and `delete_repertoire_line`. Every tool acts only on the key's owner. The server tells the model never to delete anything you haven't approved in the conversation.
+- Connect from Claude Code:
+
+  ```bash
+  claude mcp add --transport http chesslab https://chesslab.pt/api/mcp --header "Authorization: Bearer clab_…"
+  ```
+
+- Stateless Streamable HTTP with JSON responses (no sessions, no server-sent events), in `src/lib/mcp/`. claude.ai's custom connectors need OAuth, which isn't implemented yet.
+
 ### Gap analysis (`/gaps`)
 
 - Pulls your recent games from **chess.com** and/or **Lichess**, filters by time class + rating, and replays each game in the browser to find the first position where you had no saved response.

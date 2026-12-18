@@ -23,6 +23,7 @@ import { useSettings } from "@/contexts/SettingsContext";
 import { playCorrectSound, playIncorrectSound } from "@/lib/sounds";
 import { recordReview } from "@/lib/statsCache";
 import { notifyPlanProgress } from "@/lib/planProgress";
+import { MoveNote } from "@/components/MoveNote";
 
 interface Position {
   id: string;
@@ -39,6 +40,7 @@ interface RepertoireEntry {
   phase: string;
   learningStepIndex: number;
   position: Position;
+  note: string | null;
   openingName: string | null;
   openingEco: string | null;
   // SAN moves from the standard starting position up to the position the
@@ -98,6 +100,10 @@ export default function TrainingClient({
     color: "correct" | "incorrect";
   } | null>(null);
   const [sessionComplete, setSessionComplete] = useState(false);
+  // Notes edited this session (entry id → note), over the page-load data.
+  const [noteEdits, setNoteEdits] = useState<Record<string, string | null>>({});
+  // A correct move whose entry has a note pauses on the note until Continue.
+  const [noteContinue, setNoteContinue] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const cardStartTimeRef = useRef<number>(Date.now());
 
@@ -130,6 +136,13 @@ export default function TrainingClient({
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
+      if (noteContinue) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          moveToNextCard();
+        }
+        return;
+      }
       if (!showingAnswer) {
         if (e.key === "Enter") {
           e.preventDefault();
@@ -152,7 +165,7 @@ export default function TrainingClient({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showingAnswer, sessionComplete]);
+  }, [showingAnswer, sessionComplete, noteContinue]);
 
   // Reset timer when card changes
   const resetCardTimer = useCallback(() => {
@@ -181,6 +194,11 @@ export default function TrainingClient({
   const handleBack = () => navigate("/home");
 
   const currentEntry = currentRepertoire?.entries[currentCardIndex];
+  const currentNote = currentEntry
+    ? currentEntry.id in noteEdits
+      ? noteEdits[currentEntry.id]
+      : currentEntry.note
+    : null;
 
   // Which ply of the line the board shows. `null` = live recall position
   // (totalPlies). 0..totalPlies-1 = earlier positions. totalPlies+1 = after
@@ -393,7 +411,7 @@ export default function TrainingClient({
   // Handle training move - validate against expected move
   const handleTrainingMove = useCallback(
     (move: { from: string; to: string; san: string }): boolean => {
-      if (!currentEntry || showingAnswer) return false;
+      if (!currentEntry || showingAnswer || noteContinue) return false;
 
       const expectedFrom = currentEntry.expectedMove.slice(0, 2);
       const expectedTo = currentEntry.expectedMove.slice(2, 4);
@@ -423,11 +441,17 @@ export default function TrainingClient({
           );
         }
 
-        // Clear feedback and move to next after delay
-        setTimeout(() => {
-          setFeedbackSquare(null);
-          moveToNextCard();
-        }, 1000);
+        // Clear feedback and move to next after delay — unless the move
+        // has a note: then stay until the user has read it (Continue).
+        if (currentNote) {
+          setNoteContinue(true);
+          setTimeout(() => setFeedbackSquare(null), 1000);
+        } else {
+          setTimeout(() => {
+            setFeedbackSquare(null);
+            moveToNextCard();
+          }, 1000);
+        }
       } else {
         setFeedbackSquare({ square: move.to, color: "incorrect" });
         setStreak(0);
@@ -445,7 +469,7 @@ export default function TrainingClient({
 
       return isCorrect;
     },
-    [currentEntry, showingAnswer, isPracticeMode, submitReview, getTimeSpentMs],
+    [currentEntry, currentNote, noteContinue, showingAnswer, isPracticeMode, submitReview, getTimeSpentMs],
   );
 
   const handleShowAnswer = () => {
@@ -476,6 +500,7 @@ export default function TrainingClient({
       setSessionComplete(true);
     }
     setShowingAnswer(false);
+    setNoteContinue(false);
     setFeedbackSquare(null);
     resetCardTimer();
   }, [
@@ -752,13 +777,15 @@ export default function TrainingClient({
               the centered column doesn't shift the board upward. */}
           <div className="w-full flex-shrink-0 lg:min-h-[2.75rem]">
             {!showingAnswer ? (
-              <Button
-                variant="outline"
-                className="w-full h-11 text-sm rounded-xl border-border/50 hover:bg-surface-2"
-                onClick={handleShowAnswer}>
-                <Eye size={16} className="mr-2" />
-                Show Answer
-              </Button>
+              noteContinue ? null : (
+                <Button
+                  variant="outline"
+                  className="w-full h-11 text-sm rounded-xl border-border/50 hover:bg-surface-2"
+                  onClick={handleShowAnswer}>
+                  <Eye size={16} className="mr-2" />
+                  Show Answer
+                </Button>
+              )
             ) : (
               /* Answer revealed — mobile-only compact layout. Single
                  inline header ("The move was Nf3 · How well?") + a
@@ -802,6 +829,21 @@ export default function TrainingClient({
               </div>
             )}
           </div>
+
+          {currentEntry && (noteContinue || showingAnswer) && (
+            <MoveNote
+              key={currentEntry.id}
+              note={currentNote}
+              label={getExpectedMoveDisplay()}
+              entryId={currentEntry.id}
+              onSaved={(n) => setNoteEdits((m) => ({ ...m, [currentEntry.id]: n }))}>
+              {noteContinue && (
+                <Button size="sm" className="w-full" onClick={moveToNextCard}>
+                  Continue
+                </Button>
+              )}
+            </MoveNote>
+          )}
         </div>
       </div>
 

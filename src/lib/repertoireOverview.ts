@@ -22,6 +22,8 @@ export interface RepertoireLine {
   weakestEase: number;
   /** Your moves whose review is overdue. */
   due: number;
+  /** Notes on your moves along the line, e.g. { move: "5.Nf3", note }. Omitted when none. */
+  notes?: { move: string; note: string }[];
 }
 
 export interface RepertoireOverview {
@@ -55,7 +57,7 @@ export async function getRepertoireOverview(
 
   const srs = await prisma.repertoireEntry.findMany({
     where: { repertoire: { userId, color: prismaColor } },
-    select: { id: true, phase: true, easeFactor: true, nextReviewDate: true },
+    select: { id: true, phase: true, easeFactor: true, nextReviewDate: true, note: true },
   });
   const byId = new Map(srs.map((e) => [e.id, e]));
   const now = Date.now();
@@ -64,10 +66,21 @@ export async function getRepertoireOverview(
   // A transposed entry hangs under each of its parents with the same
   // subtree; walk it once, through its first parent (as lineEntryIds does).
   const seen = new Set<string>();
-  const walk = (node: CachedLineNode, path: string[]) => {
+  // "5.Nf3" / "5...Nf6": the node's own move, the last of its SAN path.
+  const moveLabel = (sans: string[]) => {
+    const i = sans.length - 1;
+    return i % 2 === 0 ? `${i / 2 + 1}.${sans[i]}` : `${(i + 1) / 2}...${sans[i]}`;
+  };
+  const walk = (
+    node: CachedLineNode,
+    path: string[],
+    notes: { move: string; note: string }[],
+  ) => {
     if (seen.has(node.id)) return;
     seen.add(node.id);
     const ids = byId.has(node.id) ? [...path, node.id] : path;
+    const note = byId.get(node.id)?.note;
+    if (note) notes = [...notes, { move: moveLabel(node.sanMoves), note }];
     if (node.children.length === 0) {
       if (!byId.has(node.id)) return; // empty virtual root
       const rows = ids.map((id) => byId.get(id)!);
@@ -81,12 +94,13 @@ export async function getRepertoireOverview(
         learning: rows.filter((r) => r.phase !== "exponential").length,
         weakestEase: Math.min(...rows.map((r) => Math.round(r.easeFactor * 100) / 100)),
         due: rows.filter((r) => r.nextReviewDate.getTime() <= now).length,
+        ...(notes.length ? { notes } : {}),
       });
       return;
     }
-    for (const c of node.children) walk(c, ids);
+    for (const c of node.children) walk(c, ids, notes);
   };
-  walk(tree.root, []);
+  walk(tree.root, [], []);
 
   const counts = new Map<string, number>();
   for (const l of all) counts.set(l.family, (counts.get(l.family) ?? 0) + 1);

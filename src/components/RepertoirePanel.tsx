@@ -17,6 +17,7 @@ import {
 import {
   getCachedRepertoireSlot,
   setCachedRepertoireSlot,
+  pruneLine,
 } from "@/lib/repertoireCache";
 
 interface LineNode {
@@ -168,8 +169,14 @@ export function RepertoirePanel({
     }
   };
 
-  // Delete an entry and refresh
+  // Delete an entry. The line disappears at once, then one refetch syncs
+  // with the server in the background (LineTree gets no onRefresh, which
+  // used to fire a second, concurrent refetch). On failure the previous
+  // tree is put back.
   const handleDeleteEntry = async (nodeId: string): Promise<void> => {
+    const before = rootNode;
+    setRootNode((r) => pruneLine(r, nodeId));
+    const restore = () => setRootNode(before);
     try {
       const response = await fetch(`/api/repertoire-entries/${nodeId}`, {
         method: "DELETE",
@@ -184,11 +191,13 @@ export function RepertoirePanel({
         );
         fetchRepertoire();
       } else {
+        restore();
         const data = await response.json().catch(() => ({}));
         toast.error(data?.error || "Couldn't delete the line.");
       }
     } catch (error) {
       console.error("Error deleting entry:", error);
+      restore();
       toast.error("Network error deleting the line.");
     }
   };
@@ -283,7 +292,6 @@ export function RepertoirePanel({
               onDelete={handleDeleteEntry}
               onDeleteFamily={handleDeleteFamily}
               onLineClick={onLineClick}
-              onRefresh={fetchRepertoire}
             />
           </div>
         )}

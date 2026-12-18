@@ -4,82 +4,70 @@
  * other branches survive). Positions left without any entry are removed.
  *
  * Shared by DELETE /api/repertoire-entries/[id] and the MCP connector.
- * Callers should recompute isLeaf for `repertoireId` afterwards.
+ *
+ * Works from the cached repertoire tree (the one the Repertoire panel was
+ * just showing), so a delete normally builds no tree at all. The same tree
+ * tells us which surviving entries just became leaves, so isLeaf is fixed
+ * here too. Only when the entry isn't in the tree (`leavesUpdated: false`)
+ * should callers fall back to recomputeRepertoireLeaves.
  */
 import { prisma } from "@/lib/prisma";
-import { buildRepertoireTree } from "@/lib/repertoireTree";
+import { getCachedRepertoireTree, type CachedLineNode } from "@/lib/repertoireTreeCache";
 
 export type DeleteLineResult =
   | { status: "not_found" }
   | { status: "forbidden" }
-  | { status: "ok"; deletedCount: number; repertoireId: string };
+  | { status: "ok"; deletedCount: number; repertoireId: string; leavesUpdated: boolean };
 
 export async function deleteRepertoireLine(userId: string, id: string): Promise<DeleteLineResult> {
   const entry = await prisma.repertoireEntry.findUnique({
     where: { id },
-    include: {
-      repertoire: true,
-      position: true,
-    },
+    select: { repertoireId: true, repertoire: { select: { userId: true, color: true } } },
   });
 
   if (!entry) return { status: "not_found" };
   if (entry.repertoire.userId !== userId) return { status: "forbidden" };
 
-  // Build the full repertoire tree so we can walk both DOWN (descendants
-  // of the clicked entry — always part of this line) and UP (ancestors
-  // that exist only to feed this line, with no other forks). Without the
-  // up-walk a user has to click "delete" once per ply to remove a saved
-  // line, because each click would remove only the leaf.
-  const allEntries = await prisma.repertoireEntry.findMany({
-    where: { repertoireId: entry.repertoireId },
-    select: {
-      id: true,
-      expectedMove: true,
-      position: { select: { fen: true } },
-    },
-  });
+  const { root } = await getCachedRepertoireTree(userId, entry.repertoire.color);
 
-  const { roots, byEntryId } = buildRepertoireTree(allEntries, entry.repertoire.color);
+  // Index the tree. A transposed entry appears under each of its parents
+  // with an identical subtree, so visiting each id once is enough; its
+  // first parent is the one we climb through.
+  const byId = new Map<string, CachedLineNode>();
+  const parentOf = new Map<string, string>();
+  const visit = (node: CachedLineNode) => {
+    if (byId.has(node.id)) return;
+    byId.set(node.id, node);
+    for (const child of node.children) {
+      if (!parentOf.has(child.id)) parentOf.set(child.id, node.id);
+      visit(child);
+    }
+  };
+  // Several top-level lines hang off a virtual root that isn't an entry.
+  if (root?.id.startsWith("virtual-root-")) root.children.forEach(visit);
+  else if (root) visit(root);
 
   const entriesToDelete = new Set<string>();
-  const startNode = byEntryId.get(id);
+  const startNode = byId.get(id);
 
   if (!startNode) {
-    // Tree-build couldn't place this entry (e.g. orphan with no valid
-    // moves). Fall back to single-row delete; nothing else can be
-    // certainly part of "this line".
+    // Not placed in the tree (e.g. an orphan with no valid moves). Only
+    // this row is certainly part of "this line".
     entriesToDelete.add(id);
   } else {
-    // 1) DOWN walk — everything reachable from this node along the tree
-    // is deleted along with it.
-    const collectDescendants = (node: typeof startNode) => {
+    // DOWN: everything below the entry goes with it.
+    const collect = (node: CachedLineNode) => {
       if (entriesToDelete.has(node.id)) return;
       entriesToDelete.add(node.id);
-      for (const child of node.children) collectDescendants(child);
+      node.children.forEach(collect);
     };
-    collectDescendants(startNode);
+    collect(startNode);
 
-    // 2) UP walk — derive parent links from the tree, then climb until
-    // we hit a fork (an ancestor whose other children survive).
-    const parentOf = new Map<string, string>();
-    const buildParentMap = (node: typeof startNode) => {
-      for (const child of node.children) {
-        parentOf.set(child.id, node.id);
-        buildParentMap(child);
-      }
-    };
-    for (const root of roots) buildParentMap(root);
-
-    let cursor: string = startNode.id;
-    // Bounded by tree depth — every iteration moves strictly upward.
-    while (true) {
-      const parentId = parentOf.get(cursor);
-      if (!parentId) break;
-      const parentNode = byEntryId.get(parentId);
-      if (!parentNode) break;
-      const allInSet = parentNode.children.every((c) => entriesToDelete.has(c.id));
-      if (!allInSet) break;
+    // UP: climb while the parent has no other surviving branch.
+    let cursor = startNode.id;
+    for (let parentId = parentOf.get(cursor); parentId; parentId = parentOf.get(cursor)) {
+      const parent = byId.get(parentId)!;
+      if (!parent.children.every((c) => entriesToDelete.has(c.id))) break;
       entriesToDelete.add(parentId);
       cursor = parentId;
     }
@@ -99,6 +87,26 @@ export async function deleteRepertoireLine(userId: string, id: string): Promise<
     where: { id: { in: deletedIds } },
   });
 
+  // Survivors whose every child was just deleted are now leaves. (The UP
+  // walk removes most such parents; this catches the other parents of a
+  // transposed entry.)
+  if (startNode) {
+    const newLeafIds = [...byId.values()]
+      .filter(
+        (n) =>
+          !entriesToDelete.has(n.id) &&
+          n.children.length > 0 &&
+          n.children.every((c) => entriesToDelete.has(c.id)),
+      )
+      .map((n) => n.id);
+    if (newLeafIds.length > 0) {
+      await prisma.repertoireEntry.updateMany({
+        where: { id: { in: newLeafIds } },
+        data: { isLeaf: true },
+      });
+    }
+  }
+
   if (candidatePositionIds.length > 0) {
     const stillReferenced = await prisma.repertoireEntry.findMany({
       where: { positionId: { in: candidatePositionIds } },
@@ -112,5 +120,10 @@ export async function deleteRepertoireLine(userId: string, id: string): Promise<
     }
   }
 
-  return { status: "ok", deletedCount: result.count, repertoireId: entry.repertoireId };
+  return {
+    status: "ok",
+    deletedCount: result.count,
+    repertoireId: entry.repertoireId,
+    leavesUpdated: Boolean(startNode),
+  };
 }

@@ -6,9 +6,9 @@ import { deleteRepertoireLine } from "@/lib/repertoireLineDelete";
 import { recomputeRepertoireLeaves } from "@/lib/repertoireLeaves";
 import type { Prisma } from "@prisma/client";
 
-// DELETE walks the user's whole tree to compute ancestor cleanup and
-// then re-checks position references. 60s mirrors save-line and gives
-// us slack on cold-start Prisma connections for big repertoires.
+// DELETE walks the user's (normally cached) tree to compute ancestor
+// cleanup and then re-checks position references. 60s mirrors save-line
+// and gives slack for a cold tree cache on a big repertoire.
 export const maxDuration = 60;
 
 /**
@@ -90,23 +90,20 @@ export async function DELETE(
     if (outcome.status === "forbidden") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
-    const { repertoireId, deletedCount } = outcome;
+    const { repertoireId, deletedCount, leavesUpdated } = outcome;
 
-    // Surviving parent entries in the same repertoire may have just
-    // become leaves (the deleted subtree was their only child).
-    // Deferred with `after()` so the response returns the moment the
-    // delete is committed — the UI's post-delete refetch doesn't have
-    // to race with this denormalization step.
-    after(async () => {
-      try {
-        await recomputeRepertoireLeaves(repertoireId);
-      } catch (err) {
-        console.error(
-          "Failed to recompute isLeaf after delete-entry:",
-          err,
-        );
-      }
-    });
+    // deleteRepertoireLine already fixed isLeaf from the tree it used.
+    // Only an entry missing from that tree needs the full recompute,
+    // deferred with `after()` so the response isn't held up.
+    if (!leavesUpdated) {
+      after(async () => {
+        try {
+          await recomputeRepertoireLeaves(repertoireId);
+        } catch (err) {
+          console.error("Failed to recompute isLeaf after delete-entry:", err);
+        }
+      });
+    }
 
     return NextResponse.json({ success: true, deletedCount });
   } catch (error) {

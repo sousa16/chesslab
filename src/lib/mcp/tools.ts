@@ -414,13 +414,15 @@ const repertoireTools: ToolDefinition[] = [
       if (typeof args.line_id !== "string") throw new ToolError("line_id is required");
       const r = await deleteRepertoireLine(userId, args.line_id);
       if (r.status !== "ok") throw new ToolError(`No repertoire line with id ${args.line_id}`);
-      after(async () => {
-        try {
-          await recomputeRepertoireLeaves(r.repertoireId);
-        } catch (e) {
-          console.error("Failed to recompute isLeaf after MCP delete:", e);
-        }
-      });
+      if (!r.leavesUpdated) {
+        after(async () => {
+          try {
+            await recomputeRepertoireLeaves(r.repertoireId);
+          } catch (e) {
+            console.error("Failed to recompute isLeaf after MCP delete:", e);
+          }
+        });
+      }
       return { deletedMoves: r.deletedCount };
     },
   },

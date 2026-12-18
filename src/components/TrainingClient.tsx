@@ -636,7 +636,14 @@ export default function TrainingClient({
           <Logo size="xl" clickable={true} onLogoClick={handleBack} />
         </div>
 
-        <div className="w-full max-w-xl flex-1 flex flex-col items-center gap-2 lg:gap-3 min-h-0 justify-start pt-4 lg:justify-center lg:pt-0">
+        {/* Board column. The board must not move when the answer, rating
+            buttons or a move note appear below it: on desktop an empty
+            spacer above and the controls area below share the free space
+            equally (both flex-1), so the board stays centred whatever the
+            controls area holds. On mobile the board is top-aligned. */}
+        <div className="w-full max-w-xl flex-1 flex flex-col items-center gap-2 lg:gap-3 min-h-0 justify-start pt-4 lg:pt-0">
+          <div aria-hidden className="hidden lg:block flex-1 min-h-0" />
+
           {/* Opening name banner */}
           {currentEntry?.openingName && (
             <div className="px-3 py-1.5 rounded-full bg-surface-2/60 border border-border/50 flex-shrink-0 max-w-full overflow-hidden">
@@ -771,79 +778,82 @@ export default function TrainingClient({
             )}
           </div>
 
-          {/* Main: Show Answer / Rating Buttons inline below board.
-              On desktop the slot collapses to empty when the answer is shown
-              (rating UI lives in the sidebar); reserve the button's height so
-              the centered column doesn't shift the board upward. */}
-          <div className="w-full flex-shrink-0 lg:min-h-[2.75rem]">
-            {!showingAnswer ? (
-              noteContinue ? null : (
-                <Button
-                  variant="outline"
-                  className="w-full h-11 text-sm rounded-xl border-border/50 hover:bg-surface-2"
-                  onClick={handleShowAnswer}>
-                  <Eye size={16} className="mr-2" />
-                  Show Answer
-                </Button>
-              )
-            ) : (
-              /* Answer revealed — mobile-only compact layout. Single
-                 inline header ("The move was Nf3 · How well?") + a
-                 single line of 4 buttons fit comfortably in the slot
-                 reserved below the board even on small phones. */
-              <div className="lg:hidden space-y-1.5">
-                <p className="text-[11px] text-center text-muted-foreground">
-                  The move was{" "}
-                  <span className="font-mono font-semibold text-foreground">
-                    {getExpectedMoveDisplay()}
-                  </span>
-                  <span className="mx-1.5 text-muted-foreground/50">·</span>
-                  How well did you know it?
-                </p>
-                <div className="grid grid-cols-4 gap-1.5">
+          {/* Controls area: everything whose height changes per state
+              lives here, so it can't push the board (see above). */}
+          <div className="w-full flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 lg:gap-3">
+            {/* Main: Show Answer / Rating Buttons inline below board.
+                On desktop the slot is empty when the answer is shown (rating
+                UI lives in the sidebar). */}
+            <div className="w-full flex-shrink-0">
+              {!showingAnswer ? (
+                noteContinue ? null : (
                   <Button
-                    onClick={() => handleRecallRating("forgot")}
-                    className="h-10 bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/30 text-xs font-medium rounded-xl"
-                    variant="ghost">
-                    Forgot
+                    variant="outline"
+                    className="w-full h-11 text-sm rounded-xl border-border/50 hover:bg-surface-2"
+                    onClick={handleShowAnswer}>
+                    <Eye size={16} className="mr-2" />
+                    Show Answer
                   </Button>
-                  <Button
-                    onClick={() => handleRecallRating("partial")}
-                    className="h-10 bg-orange-500/20 hover:bg-orange-500/30 text-orange-400 border border-orange-500/30 text-xs font-medium rounded-xl"
-                    variant="ghost">
-                    Hard
-                  </Button>
-                  <Button
-                    onClick={() => handleRecallRating("effort")}
-                    className="h-10 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 border border-blue-500/30 text-xs font-medium rounded-xl"
-                    variant="ghost">
-                    Good
-                  </Button>
-                  <Button
-                    onClick={() => handleRecallRating("easy")}
-                    className="h-10 bg-green-500/20 hover:bg-green-500/30 text-green-400 border border-green-500/30 text-xs font-medium rounded-xl"
-                    variant="ghost">
-                    Easy
-                  </Button>
+                )
+              ) : (
+                /* Answer revealed — mobile-only compact layout. Single
+                   inline header ("The move was Nf3 · How well?") + a
+                   single line of 4 buttons fit comfortably in the slot
+                   reserved below the board even on small phones. */
+                <div className="lg:hidden space-y-1.5">
+                  <p className="text-[11px] text-center text-muted-foreground">
+                    The move was{" "}
+                    <span className="font-mono font-semibold text-foreground">
+                      {getExpectedMoveDisplay()}
+                    </span>
+                    <span className="mx-1.5 text-muted-foreground/50">·</span>
+                    How well did you know it?
+                  </p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    <Button
+                      onClick={() => handleRecallRating("forgot")}
+                      className="h-10 bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/30 text-xs font-medium rounded-xl"
+                      variant="ghost">
+                      Forgot
+                    </Button>
+                    <Button
+                      onClick={() => handleRecallRating("partial")}
+                      className="h-10 bg-orange-500/20 hover:bg-orange-500/30 text-orange-400 border border-orange-500/30 text-xs font-medium rounded-xl"
+                      variant="ghost">
+                      Hard
+                    </Button>
+                    <Button
+                      onClick={() => handleRecallRating("effort")}
+                      className="h-10 bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 border border-blue-500/30 text-xs font-medium rounded-xl"
+                      variant="ghost">
+                      Good
+                    </Button>
+                    <Button
+                      onClick={() => handleRecallRating("easy")}
+                      className="h-10 bg-green-500/20 hover:bg-green-500/30 text-green-400 border border-green-500/30 text-xs font-medium rounded-xl"
+                      variant="ghost">
+                      Easy
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              )}
+            </div>
+
+            {currentEntry && (noteContinue || showingAnswer) && (
+              <MoveNote
+                key={currentEntry.id}
+                note={currentNote}
+                label={getExpectedMoveDisplay()}
+                entryId={currentEntry.id}
+                onSaved={(n) => setNoteEdits((m) => ({ ...m, [currentEntry.id]: n }))}>
+                {noteContinue && (
+                  <Button size="sm" className="w-full" onClick={moveToNextCard}>
+                    Continue
+                  </Button>
+                )}
+              </MoveNote>
             )}
           </div>
-
-          {currentEntry && (noteContinue || showingAnswer) && (
-            <MoveNote
-              key={currentEntry.id}
-              note={currentNote}
-              label={getExpectedMoveDisplay()}
-              entryId={currentEntry.id}
-              onSaved={(n) => setNoteEdits((m) => ({ ...m, [currentEntry.id]: n }))}>
-              {noteContinue && (
-                <Button size="sm" className="w-full" onClick={moveToNextCard}>
-                  Continue
-                </Button>
-              )}
-            </MoveNote>
-          )}
         </div>
       </div>
 

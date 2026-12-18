@@ -16,11 +16,15 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
   ChevronLeft,
   Eye,
+  Lightbulb,
   SkipForward,
   Trophy,
 } from "lucide-react";
+import { BoardControls } from "@/components/BoardControls";
+import { notifyPlanProgress } from "@/lib/planProgress";
 import { useNavTransition } from "@/components/NavProgress";
 import { Button } from "@/components/ui/button";
 import { PuzzleBoard, type PuzzleBoardHandle } from "@/components/PuzzleBoard";
@@ -92,6 +96,11 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
   // Per-puzzle state
   const [wrongAttempts, setWrongAttempts] = useState(0);
   const [solutionShown, setSolutionShown] = useState(false);
+  const [hintUsed, setHintUsed] = useState(false);
+  // After "Show solution" the attempt is recorded (clock stopped) but the
+  // server's next puzzle is held here until the user presses Next, so the
+  // solution can be stepped through first.
+  const [heldNext, setHeldNext] = useState<AttemptResponse | null>(null);
 
   const cardStartRef = useRef<number>(Date.now());
   const boardRef = useRef<PuzzleBoardHandle | null>(null);
@@ -120,10 +129,22 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
   const resetPuzzleState = useCallback(() => {
     setWrongAttempts(0);
     setSolutionShown(false);
+    setHintUsed(false);
   }, []);
 
+  const applyAttempt = useCallback(
+    (d: AttemptResponse) => {
+      setSession(d.session);
+      setPuzzle(d.currentPuzzle);
+      resetPuzzleState();
+      cardStartRef.current = Date.now();
+      if (d.graduated) setGraduatedNotice(true);
+    },
+    [resetPuzzleState],
+  );
+
   const submitAttempt = useCallback(
-    async (correct: boolean) => {
+    async (correct: boolean, waitForNext = false) => {
       if (!session || !puzzle || submitting) return;
       setSubmitting(true);
       const timeMs = Date.now() - cardStartRef.current;
@@ -138,11 +159,8 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
           return;
         }
         const d = (await res.json()) as AttemptResponse;
-        setSession(d.session);
-        setPuzzle(d.currentPuzzle);
-        resetPuzzleState();
-        cardStartRef.current = Date.now();
-        if (d.graduated) setGraduatedNotice(true);
+        if (waitForNext) setHeldNext(d);
+        else applyAttempt(d);
       } catch (err) {
         console.error(err);
         setError("Network error");
@@ -150,7 +168,7 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
         setSubmitting(false);
       }
     },
-    [drillId, session, puzzle, submitting, resetPuzzleState],
+    [drillId, session, puzzle, submitting, applyAttempt],
   );
 
   const handleBoardIncorrect = useCallback(() => {
@@ -163,17 +181,29 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
     // That's the strict standard — the drill is about pattern fluency, and
     // any failure should be a "miss" that earns the puzzle another cycle.
     // The board's own green flash is the feedback; no interim UI needed.
-    const wasClean = wrongAttempts === 0 && !solutionShown;
+    const wasClean = wrongAttempts === 0 && !solutionShown && !hintUsed;
+    notifyPlanProgress();
     setTimeout(() => submitAttempt(wasClean), ADVANCE_DELAY_MS);
-  }, [submitting, wrongAttempts, solutionShown, submitAttempt]);
+  }, [submitting, wrongAttempts, solutionShown, hintUsed, submitAttempt]);
 
   const handleShowSolution = () => {
     if (submitting || solutionShown || !boardRef.current) return;
     setSolutionShown(true);
-    boardRef.current
-      .revealRemaining()
-      .then(() => submitAttempt(false))
-      .catch(() => submitAttempt(false));
+    // Record now so the time spent studying the solution isn't counted.
+    notifyPlanProgress();
+    submitAttempt(false, true);
+    void boardRef.current.revealRemaining();
+  };
+
+  const handleHint = () => {
+    if (submitting || solutionShown || !boardRef.current) return;
+    if (boardRef.current.showHint()) setHintUsed(true);
+  };
+
+  const handleNext = () => {
+    if (!heldNext) return;
+    setHeldNext(null);
+    applyAttempt(heldNext);
   };
 
   const handleSkip = () => {
@@ -195,18 +225,22 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
       )
         return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === " " && !solutionShown) {
+      if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
-        handleShowSolution();
+        if (solutionShown) handleNext();
+        else if (e.key === " ") handleShowSolution();
       } else if ((e.key === "s" || e.key === "S") && !solutionShown) {
         e.preventDefault();
         handleSkip();
+      } else if ((e.key === "h" || e.key === "H") && !solutionShown) {
+        e.preventDefault();
+        handleHint();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [puzzle?.id, solutionShown, submitting, wrongAttempts]);
+  }, [puzzle?.id, solutionShown, submitting, wrongAttempts, hintUsed, heldNext]);
 
   if (loading) {
     return (
@@ -360,6 +394,16 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
                 Skip
               </Button>
               <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleHint}
+                disabled={submitting}
+                title="Highlight the piece to move (H)"
+                className="flex-1 h-10 rounded-xl text-muted-foreground hover:text-foreground hover:bg-surface-2 border border-border/40">
+                <Lightbulb size={14} className="mr-1.5" />
+                Hint
+              </Button>
+              <Button
                 variant="outline"
                 size="sm"
                 onClick={handleShowSolution}
@@ -370,16 +414,36 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
               </Button>
             </div>
           ) : (
-            <div className="glass-card rounded-xl p-2.5 text-center w-full">
-              <p className="text-xs text-muted-foreground mb-1">Solution</p>
-              <p className="text-base font-mono font-bold text-foreground break-words">
-                {solutionSan.join(" ")}
-              </p>
-              {puzzle.notes && (
-                <p className="text-xs text-muted-foreground mt-1 break-words">
-                  {puzzle.notes}
+            <div className="w-full flex flex-col gap-2">
+              <div className="flex items-center justify-center gap-2">
+                <BoardControls
+                  onFirstMove={() => boardRef.current?.goToFirst()}
+                  onPreviousMove={() => boardRef.current?.goToPrevious()}
+                  onNextMove={() => boardRef.current?.goToNext()}
+                  onLastMove={() => boardRef.current?.goToLast()}
+                  onReset={() => boardRef.current?.goToFirst()}
+                />
+                <Button
+                  size="sm"
+                  onClick={handleNext}
+                  disabled={!heldNext}
+                  title="Next puzzle (Space)"
+                  className="h-9 px-4 rounded-lg btn-primary-gradient">
+                  Next
+                  <ArrowRight size={14} className="ml-1.5" />
+                </Button>
+              </div>
+              <div className="glass-card rounded-xl p-2.5 text-center w-full">
+                <p className="text-xs text-muted-foreground mb-1">Solution</p>
+                <p className="text-base font-mono font-bold text-foreground break-words">
+                  {solutionSan.join(" ")}
                 </p>
-              )}
+                {puzzle.notes && (
+                  <p className="text-xs text-muted-foreground mt-1 break-words">
+                    {puzzle.notes}
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </div>

@@ -11,7 +11,9 @@
  *   - 1st try, no help, no wrong drops → "easy"
  *   - 1 wrong drop before solving      → "effort"
  *   - 2+ wrong drops before solving    → "partial"
- *   - User asked to see the solution   → "partial" (or "forgot" if 0 attempts)
+ *   - Used a hint                      → at best "partial"
+ *   - User asked to see the solution   → "partial" (or "forgot" if 0 attempts);
+ *     the board then stays on the puzzle for review until "Next puzzle"
  *   - User skipped                     → "forgot"
  *
  * Adaptive difficulty and motif blocking run on the server (auto mode is
@@ -22,10 +24,12 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
   ChevronLeft,
   Cpu,
   Eye,
   Flame,
+  Lightbulb,
   Repeat2,
   Settings,
   SkipForward,
@@ -52,6 +56,7 @@ import {
 import type { ReviewResponse } from "@/lib/sm2";
 import { parsePuzzleMoves } from "@/lib/puzzleMoves";
 import { recordReview } from "@/lib/statsCache";
+import { notifyPlanProgress } from "@/lib/planProgress";
 import type { AnalysisResponse } from "@/app/api/analysis/route";
 
 interface PuzzleData {
@@ -137,6 +142,10 @@ export default function TacticsClient() {
   // Per-puzzle solving state
   const [wrongAttempts, setWrongAttempts] = useState(0);
   const [solutionShown, setSolutionShown] = useState(false);
+  const [hintUsed, setHintUsed] = useState(false);
+  // Set after "Show solution": the rated puzzle stays on screen for review
+  // and this runs when the user asks for the next one.
+  const pendingAdvanceRef = useRef<(() => void) | null>(null);
   // Tracks where the current puzzle came from (SRS due queue vs new pick)
   // so we can render a small "Review" chip — explains to the user that
   // re-seeing an old puzzle is intentional, not a bug.
@@ -195,6 +204,7 @@ export default function TacticsClient() {
     // Per-puzzle reset
     setWrongAttempts(0);
     setSolutionShown(false);
+    setHintUsed(false);
     setPuzzleSource(data.source);
     setAnalysisOn(false);
     setAnalysisFen(null);
@@ -282,7 +292,7 @@ export default function TacticsClient() {
   );
 
   const submitAndAdvance = useCallback(
-    (response: ReviewResponse) => {
+    (response: ReviewResponse, waitForNext = false) => {
       if (!puzzle) return;
       setSubmitting(true);
       const isCorrect = response === "effort" || response === "easy";
@@ -337,6 +347,11 @@ export default function TacticsClient() {
           loadNext(ratedId);
         }
       };
+      if (waitForNext) {
+        pendingAdvanceRef.current = advance;
+        setSubmitting(false);
+        return;
+      }
       // Tiny pause so the user can register the outcome before the board
       // swaps. Skipped if they explicitly hit Skip — that's a "get me out".
       if (response === "forgot") {
@@ -358,24 +373,32 @@ export default function TacticsClient() {
     // No interim UI state — the board's own green flash is the feedback,
     // and submitAndAdvance schedules a short pause before the next puzzle
     // slides in. Keeps the layout stable.
-    const response = deriveResponse(wrongAttempts, solutionShown, false);
+    let response = deriveResponse(wrongAttempts, solutionShown, false);
+    if (hintUsed && (response === "easy" || response === "effort")) response = "partial";
+    notifyPlanProgress();
     submitAndAdvance(response);
-  }, [submitting, wrongAttempts, solutionShown, deriveResponse, submitAndAdvance]);
+  }, [submitting, wrongAttempts, solutionShown, hintUsed, deriveResponse, submitAndAdvance]);
 
   const handleShowSolution = () => {
     if (submitting || solutionShown || !boardRef.current) return;
     setSolutionShown(true);
-    boardRef.current
-      .revealRemaining()
-      .then(() => {
-        const response = deriveResponse(wrongAttempts, true, false);
-        // submitAndAdvance schedules its own ADVANCE_DELAY_MS pause.
-        submitAndAdvance(response);
-      })
-      .catch(() => {
-        // If the reveal animation fails, still submit so the user isn't stuck.
-        submitAndAdvance(deriveResponse(wrongAttempts, true, false));
-      });
+    // Rate now; the puzzle stays on screen until "Next puzzle".
+    notifyPlanProgress();
+    submitAndAdvance(deriveResponse(wrongAttempts, true, false), true);
+    void boardRef.current.revealRemaining();
+  };
+
+  const handleHint = () => {
+    if (submitting || solutionShown || !boardRef.current) return;
+    if (boardRef.current.showHint()) setHintUsed(true);
+  };
+
+  const handleNext = () => {
+    const advance = pendingAdvanceRef.current;
+    if (!advance || submitting) return;
+    pendingAdvanceRef.current = null;
+    setSubmitting(true);
+    advance();
   };
 
   const handleSkip = () => {
@@ -436,18 +459,22 @@ export default function TacticsClient() {
       )
         return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === " " && !solutionShown) {
+      if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
-        handleShowSolution();
+        if (solutionShown) handleNext();
+        else if (e.key === " ") handleShowSolution();
       } else if ((e.key === "s" || e.key === "S") && !solutionShown) {
         e.preventDefault();
         handleSkip();
+      } else if ((e.key === "h" || e.key === "H") && !solutionShown) {
+        e.preventDefault();
+        handleHint();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [empty, puzzle?.id, solutionShown, submitting, wrongAttempts]);
+  }, [empty, puzzle?.id, solutionShown, submitting, wrongAttempts, hintUsed]);
 
   // Prefs mutators
   const updatePrefs = async (patch: {
@@ -608,6 +635,16 @@ export default function TacticsClient() {
                 Skip
               </Button>
               <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleHint}
+                disabled={submitting}
+                title="Highlight the piece to move (H)"
+                className="flex-1 h-10 rounded-xl text-muted-foreground hover:text-foreground hover:bg-surface-2 border border-border/40">
+                <Lightbulb size={14} className="mr-1.5" />
+                Hint
+              </Button>
+              <Button
                 variant="outline"
                 size="sm"
                 onClick={handleShowSolution}
@@ -619,6 +656,15 @@ export default function TacticsClient() {
             </div>
           ) : (
             <div className="w-full flex flex-col gap-2">
+              <Button
+                size="sm"
+                onClick={handleNext}
+                disabled={submitting}
+                title="Next puzzle (Space)"
+                className="w-full h-10 rounded-xl btn-primary-gradient">
+                Next puzzle
+                <ArrowRight size={14} className="ml-1.5" />
+              </Button>
               <div className="flex items-center justify-center gap-2">
                 <BoardControls
                   onFirstMove={() => boardRef.current?.goToFirst()}

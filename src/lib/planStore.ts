@@ -27,6 +27,8 @@ interface PlanItemRow {
   title: string;
   minutes: number | null;
   notes: string | null;
+  link: string | null;
+  targetCount: number | null;
   status: string;
   order: number;
 }
@@ -39,6 +41,8 @@ function toView(r: PlanItemRow): PlanItemView {
     title: r.title,
     minutes: r.minutes,
     notes: r.notes,
+    link: r.link,
+    targetCount: r.targetCount,
     status: r.status as PlanStatus,
     order: r.order,
   };
@@ -51,6 +55,8 @@ const ITEM_SELECT = {
   title: true,
   minutes: true,
   notes: true,
+  link: true,
+  targetCount: true,
   status: true,
   order: true,
 } as const;
@@ -168,6 +174,8 @@ export async function copyWeek(userId: string, fromMonday: Date, toMonday: Date)
       title: r.title,
       minutes: r.minutes,
       notes: r.notes,
+      link: r.link,
+      targetCount: r.targetCount,
     })),
   );
   return created.length;

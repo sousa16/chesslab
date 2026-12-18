@@ -348,6 +348,10 @@ model PlanItem {
   title       String
   minutes     Int?
   notes       String?
+  // Start button target: app path or http(s) URL. Null = category default.
+  link        String?
+  // Puzzles / positions to complete, counted by the floating plan timer.
+  targetCount Int?
   // todo | done | skipped
   status      String    @default("todo")
   // Position within the day, ascending.

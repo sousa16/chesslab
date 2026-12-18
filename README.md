@@ -51,6 +51,7 @@ A personal chess training app for serious improvement. Build your opening repert
 
 - A weekly to-do list, Monday to Sunday. Each item has a day, a category (tactics, endgames, calculation, plans, openings, games, review, other), a title, optional minutes and notes, and a status: to do, done or skipped.
 - The week summary shows done vs planned minutes per category, next to what chesslab recorded on its own that week (puzzle and opening reviews, accuracy, minutes, finished drills).
+- **Start** on a to-do item opens where the work happens: the item's own link (an app page or an outside URL such as a course), else Drills for tactics, Training for openings, Gaps for review. Items with minutes or a puzzle count get a floating timer that follows you across pages, with pause, a chime when time is up or the count is reached, and **Mark done**. Puzzles and opening positions are counted as you finish them.
 - **Copy last week** fills an empty week with the previous week's items, on the same weekdays, as to-do. Week notes hold your review of how the week went.
 
 ### Connector (`/api/mcp`)

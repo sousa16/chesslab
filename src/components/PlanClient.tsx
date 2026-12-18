@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Play,
   Plus,
   SkipForward,
   Trash2,
@@ -27,12 +28,14 @@ import {
   formatDay,
   localToday,
   parseDay,
+  startHref,
   weekStartOf,
   type CategoryTotals,
   type PlanCategory,
   type PlanItemView,
   type PlanStatus,
 } from "@/lib/plan";
+import { PLAN_TIMER_EVENT, startPlanTimer } from "@/lib/planProgress";
 
 interface WeekActivity {
   reviews: number;
@@ -94,6 +97,7 @@ function AddItemForm({ date, onAdd }: { date: string; onAdd: (item: object) => P
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<PlanCategory>("tactics");
   const [mins, setMins] = useState("");
+  const [count, setCount] = useState("");
   const [busy, setBusy] = useState(false);
 
   if (!open) {
@@ -110,9 +114,16 @@ function AddItemForm({ date, onAdd }: { date: string; onAdd: (item: object) => P
     if (!title.trim()) return;
     setBusy(true);
     try {
-      await onAdd({ date, category, title: title.trim(), minutes: mins ? Number(mins) : null });
+      await onAdd({
+        date,
+        category,
+        title: title.trim(),
+        minutes: mins ? Number(mins) : null,
+        targetCount: count ? Number(count) : null,
+      });
       setTitle("");
       setMins("");
+      setCount("");
       setOpen(false);
     } finally {
       setBusy(false);
@@ -148,6 +159,15 @@ function AddItemForm({ date, onAdd }: { date: string; onAdd: (item: object) => P
         aria-label="Minutes"
         className="w-20"
       />
+      <Input
+        value={count}
+        onChange={(e) => setCount(e.target.value.replace(/\D/g, ""))}
+        placeholder="# puzzles"
+        inputMode="numeric"
+        aria-label="Puzzles or positions to complete"
+        title="Puzzles or opening positions to complete — counted after Start"
+        className="w-28"
+      />
       <Button type="submit" size="sm" disabled={busy || !title.trim()}>
         Add
       </Button>
@@ -162,13 +182,16 @@ function ItemRow({
   item,
   onStatus,
   onDelete,
+  onStart,
 }: {
   item: PlanItemView;
   onStatus: (s: PlanStatus) => void;
   onDelete: () => void;
+  onStart: () => void;
 }) {
   const done = item.status === "done";
   const skipped = item.status === "skipped";
+  const canStart = item.status === "todo" && (item.minutes || item.targetCount || startHref(item));
   return (
     <li className="flex items-start gap-2 py-1.5 group">
       <button
@@ -188,10 +211,20 @@ function ItemRow({
             {PLAN_CATEGORY_LABELS[item.category]}
           </span>
           {item.minutes != null && <span className="text-xs text-muted-foreground">{minutes(item.minutes)}</span>}
+          {item.targetCount != null && <span className="text-xs text-muted-foreground">{item.targetCount} puzzles</span>}
           {skipped && <span className="text-xs text-muted-foreground">skipped</span>}
         </div>
         {item.notes && <p className="text-xs text-muted-foreground mt-0.5 whitespace-pre-line">{item.notes}</p>}
       </div>
+      {canStart && (
+        <button
+          onClick={onStart}
+          aria-label={`Start "${item.title}"`}
+          title="Start"
+          className="flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium text-primary hover:bg-primary/10">
+          <Play size={12} /> Start
+        </button>
+      )}
       <button
         onClick={() => onStatus(skipped ? "todo" : "skipped")}
         aria-label={skipped ? `Unskip "${item.title}"` : `Skip "${item.title}"`}
@@ -244,6 +277,21 @@ export default function PlanClient() {
       cancelled = true;
     };
   }, [weekStart, version]);
+
+  // The floating timer's "Mark done" changes an item behind our back.
+  useEffect(() => {
+    const reload = () => setVersion((v) => v + 1);
+    window.addEventListener(PLAN_TIMER_EVENT, reload);
+    return () => window.removeEventListener(PLAN_TIMER_EVENT, reload);
+  }, []);
+
+  const start = (item: PlanItemView) => {
+    if (item.minutes || item.targetCount) startPlanTimer(item);
+    const href = startHref(item);
+    if (!href) return;
+    if (href.startsWith("/")) router.push(href);
+    else window.open(href, "_blank", "noopener,noreferrer");
+  };
 
   const run = async (fn: () => Promise<unknown>) => {
     try {
@@ -358,6 +406,7 @@ export default function PlanClient() {
                         item={item}
                         onStatus={(status) => run(() => send(`/api/plan/items/${item.id}`, "PATCH", { status }))}
                         onDelete={() => run(() => send(`/api/plan/items/${item.id}`, "DELETE"))}
+                        onStart={() => start(item)}
                       />
                     ))}
                   </ul>

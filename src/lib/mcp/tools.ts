@@ -97,6 +97,18 @@ const itemFields = {
   title: { type: "string", maxLength: 200 },
   minutes: { type: "integer", minimum: 0, maximum: 600 },
   notes: { type: "string", maxLength: 2000 },
+  link: {
+    type: "string",
+    maxLength: 500,
+    description:
+      "Where the item's Start button goes: a chesslab path (e.g. /tactics/drills/<id>, /training, /tactics) or an https URL (e.g. a Chessable course). Omit to use the category default.",
+  },
+  targetCount: {
+    type: "integer",
+    minimum: 1,
+    maximum: 1000,
+    description: "Number of puzzles or opening positions to complete; the app counts them after Start.",
+  },
 };
 
 // ── planner tools ────────────────────────────────────────────────────────
@@ -144,6 +156,7 @@ const plannerTools: ToolDefinition[] = [
                 category: i.category,
                 title: i.title,
                 minutes: i.minutes,
+                ...(i.targetCount ? { targetCount: i.targetCount } : {}),
                 status: i.status,
                 ...(i.notes ? { notes: i.notes } : {}),
               })),

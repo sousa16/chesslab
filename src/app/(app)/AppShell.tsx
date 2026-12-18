@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { NavProgressBar, NavProgressProvider } from "@/components/NavProgress";
+import { PlanTimer } from "@/components/PlanTimer";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -15,6 +16,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <NavProgressProvider>
       <NavProgressBar />
       {children}
+      <PlanTimer />
     </NavProgressProvider>
   );
 }

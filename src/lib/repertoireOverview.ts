@@ -61,7 +61,12 @@ export async function getRepertoireOverview(
   const now = Date.now();
 
   const all: RepertoireLine[] = [];
+  // A transposed entry hangs under each of its parents with the same
+  // subtree; walk it once, through its first parent (as lineEntryIds does).
+  const seen = new Set<string>();
   const walk = (node: CachedLineNode, path: string[]) => {
+    if (seen.has(node.id)) return;
+    seen.add(node.id);
     const ids = byId.has(node.id) ? [...path, node.id] : path;
     if (node.children.length === 0) {
       if (!byId.has(node.id)) return; // empty virtual root

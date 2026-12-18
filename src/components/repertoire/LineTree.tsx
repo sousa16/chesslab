@@ -61,13 +61,19 @@ function subVariationOf(openingName: string | null, family: string): string | nu
     : openingName;
 }
 
-/** Collect all leaf nodes (deepest saved positions) in DFS order. */
-function collectLeaves(node: LineNode, out: LineNode[]): void {
+/**
+ * Collect all leaf nodes (deepest saved positions) in DFS order. A transposed
+ * entry sits under each of its parents with the same subtree, so each id is
+ * visited once.
+ */
+function collectLeaves(node: LineNode, out: LineNode[], seen = new Set<string>()): void {
+  if (seen.has(node.id)) return;
+  seen.add(node.id);
   if (node.children.length === 0) {
     out.push(node);
     return;
   }
-  for (const child of node.children) collectLeaves(child, out);
+  for (const child of node.children) collectLeaves(child, out, seen);
 }
 
 export function LineTree({
@@ -87,10 +93,11 @@ export function LineTree({
     root.displaySequence === "Initial Position";
 
   const leaves: LineNode[] = [];
+  const seen = new Set<string>();
   if (isVirtualRoot) {
-    for (const child of root.children) collectLeaves(child, leaves);
+    for (const child of root.children) collectLeaves(child, leaves, seen);
   } else {
-    collectLeaves(root, leaves);
+    collectLeaves(root, leaves, seen);
   }
 
   if (leaves.length === 0) return null;

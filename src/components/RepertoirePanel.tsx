@@ -234,14 +234,17 @@ export function RepertoirePanel({
   // the repertoire tree — the deepest saved position along that branch.
   // Counting positions is misleading: a single saved 6-move line produces
   // ~3 positions which doesn't match how players think about "lines I know".
+  // A transposed entry sits under each of its parents, so count each id once.
   const countLeaves = (
     node: LineNode | null,
     predicate: (n: LineNode) => boolean,
+    seen = new Set<string>(),
   ): number => {
-    if (!node) return 0;
+    if (!node || seen.has(node.id)) return 0;
+    seen.add(node.id);
     if (node.children.length === 0) return predicate(node) ? 1 : 0;
     return node.children.reduce(
-      (sum, c) => sum + countLeaves(c, predicate),
+      (sum, c) => sum + countLeaves(c, predicate, seen),
       0,
     );
   };

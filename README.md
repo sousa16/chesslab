@@ -9,7 +9,8 @@ A personal chess training app for serious improvement. Build your opening repert
 ### Opening repertoire
 
 - **Build** lines on an interactive board, by color. Position dedup means two openings that transpose share their saved state.
-- **Tree view** with per-family grouping (Caro-Kann, Sicilian, Queen's Pawn, …). Per-line and per-family delete; deletes cascade through the parents of a line that no longer has any surviving forks.
+- **Tree view** with per-family grouping (Caro-Kann, Sicilian, Queen's Pawn, …). Per-line and per-family delete; deletes cascade through the parents of a line that no longer has any surviving forks. A deleted line disappears at once and the panel syncs in the background.
+- **Reset to learning** per line, per family or for a whole colour: the lines stay, but their moves go back to the learning phase and are due now. For coming back after a long break, when the app still says "mastered" for moves you've forgotten.
 - **Opening name auto-recognition** via the ECO dataset — the name shown matches the longest opening prefix that fits the line, even when the entry sits mid-game.
 - **Explorer** to browse a flat list of every saved position.
 
@@ -59,7 +60,7 @@ A personal chess training app for serious improvement. Build your opening repert
 An MCP (Model Context Protocol) server, so Claude can plan and review your training week and work on your repertoire with you.
 
 - Create a personal API key in **Settings → Connector**. It's shown once; only its hash is stored, and you can revoke it there at any time.
-- Tools: `get_week_plan`, `review_weeks`, `add_plan_items`, `update_plan_item`, `delete_plan_items`, `copy_week`, `set_week_note`, `get_repertoire` (every line with its opening and how well you know it), `find_repertoire_gaps` (from your chess.com / Lichess games), `add_repertoire_line` and `delete_repertoire_line`. Every tool acts only on the key's owner. The server tells the model never to delete anything you haven't approved in the conversation.
+- Tools: `get_week_plan`, `review_weeks`, `add_plan_items`, `update_plan_item`, `delete_plan_items`, `copy_week`, `set_week_note`, `get_repertoire` (every line with its opening and how well you know it), `find_repertoire_gaps` (from your chess.com / Lichess games), `add_repertoire_line`, `delete_repertoire_line` and `reset_repertoire_progress` (a line, a family or a whole colour back to learning). Every tool acts only on the key's owner. The server tells the model never to delete or reset anything you haven't approved in the conversation.
 - Connect from Claude Code:
 
   ```bash
@@ -110,7 +111,7 @@ An MCP (Model Context Protocol) server, so Claude can plan and review your train
   - `/stats` and `/training` cache the expensive per-entry opening-name enrichment via `next/cache`'s `unstable_cache`, keyed on the user's latest entry update timestamp. Writes naturally invalidate.
   - Home dashboard training stats are streamed via React 19 `use()` on the RSC payload, with a module-level cache so client-side nav is instant.
 
-- **isLeaf denormalization** — leaf status is recomputed after every save / delete via `repertoireLeaves.ts` and the Next.js `after()` deferred-work API, so the home dashboard's "lines" counter is a single SQL aggregate.
+- **isLeaf denormalization** — leaf status is recomputed after every save via `repertoireLeaves.ts` and the Next.js `after()` deferred-work API (a line delete fixes it from the cached tree it already used), so the home dashboard's "lines" counter is a single SQL aggregate.
 
 - **Save-line race** — `BuildClient` increments a pending-save counter in `savesPending.ts`; `RepertoirePanel` waits for that counter to drain before its first fetch, so a panel that mounts faster than the save POST still sees the new line.
 
@@ -189,7 +190,7 @@ src/
     api/
       auth/[...nextauth]/   NextAuth handlers
       repertoires/          GET /api/repertoires (ETag-cached tree)
-      repertoire-entries/   PATCH/DELETE, save-line, family delete, review
+      repertoire-entries/   PATCH/DELETE, save-line, family delete, review, reset
       puzzles/              next + review + motif-progress
       puzzle-prefs/         user puzzle config (adaptive controller state)
       drills/               Woodpecker drill sessions + per-attempt recording

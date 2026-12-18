@@ -19,17 +19,17 @@ export type DeleteLineResult =
   | { status: "forbidden" }
   | { status: "ok"; deletedCount: number; repertoireId: string; leavesUpdated: boolean };
 
-export async function deleteRepertoireLine(userId: string, id: string): Promise<DeleteLineResult> {
-  const entry = await prisma.repertoireEntry.findUnique({
-    where: { id },
-    select: { repertoireId: true, repertoire: { select: { userId: true, color: true } } },
-  });
-
-  if (!entry) return { status: "not_found" };
-  if (entry.repertoire.userId !== userId) return { status: "forbidden" };
-
-  const { root } = await getCachedRepertoireTree(userId, entry.repertoire.color);
-
+/**
+ * The entries that make up "the line at `id`": the entry, everything
+ * below it, and the ancestors that exist only to lead to it (climbing
+ * until a fork with another branch). Shared by delete and reset.
+ * `found: false` means the entry isn't placed in the tree; ids is then
+ * just `id`.
+ */
+export function lineEntryIds(
+  root: CachedLineNode | null,
+  id: string,
+): { ids: Set<string>; byId: Map<string, CachedLineNode>; found: boolean } {
   // Index the tree. A transposed entry appears under each of its parents
   // with an identical subtree, so visiting each id once is enough; its
   // first parent is the one we climb through.
@@ -47,31 +47,44 @@ export async function deleteRepertoireLine(userId: string, id: string): Promise<
   if (root?.id.startsWith("virtual-root-")) root.children.forEach(visit);
   else if (root) visit(root);
 
-  const entriesToDelete = new Set<string>();
+  const ids = new Set<string>();
   const startNode = byId.get(id);
-
   if (!startNode) {
-    // Not placed in the tree (e.g. an orphan with no valid moves). Only
-    // this row is certainly part of "this line".
-    entriesToDelete.add(id);
-  } else {
-    // DOWN: everything below the entry goes with it.
-    const collect = (node: CachedLineNode) => {
-      if (entriesToDelete.has(node.id)) return;
-      entriesToDelete.add(node.id);
-      node.children.forEach(collect);
-    };
-    collect(startNode);
-
-    // UP: climb while the parent has no other surviving branch.
-    let cursor = startNode.id;
-    for (let parentId = parentOf.get(cursor); parentId; parentId = parentOf.get(cursor)) {
-      const parent = byId.get(parentId)!;
-      if (!parent.children.every((c) => entriesToDelete.has(c.id))) break;
-      entriesToDelete.add(parentId);
-      cursor = parentId;
-    }
+    ids.add(id);
+    return { ids, byId, found: false };
   }
+
+  // DOWN: everything below the entry.
+  const collect = (node: CachedLineNode) => {
+    if (ids.has(node.id)) return;
+    ids.add(node.id);
+    node.children.forEach(collect);
+  };
+  collect(startNode);
+
+  // UP: climb while the parent has no other branch.
+  let cursor = startNode.id;
+  for (let parentId = parentOf.get(cursor); parentId; parentId = parentOf.get(cursor)) {
+    const parent = byId.get(parentId)!;
+    if (!parent.children.every((c) => ids.has(c.id))) break;
+    ids.add(parentId);
+    cursor = parentId;
+  }
+  return { ids, byId, found: true };
+}
+
+export async function deleteRepertoireLine(userId: string, id: string): Promise<DeleteLineResult> {
+  const entry = await prisma.repertoireEntry.findUnique({
+    where: { id },
+    select: { repertoireId: true, repertoire: { select: { userId: true, color: true } } },
+  });
+
+  if (!entry) return { status: "not_found" };
+  if (entry.repertoire.userId !== userId) return { status: "forbidden" };
+
+  const { root } = await getCachedRepertoireTree(userId, entry.repertoire.color);
+  const { byId, ids: entriesToDelete, found } = lineEntryIds(root, id);
+  const startNode = found ? byId.get(id) : undefined;
 
   // Capture the positions referenced by the entries we're about to
   // delete so we can check just those for orphan status afterward,

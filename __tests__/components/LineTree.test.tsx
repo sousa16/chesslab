@@ -97,6 +97,16 @@ describe("LineTree Component", () => {
     expect(screen.queryByText("Initial Position")).not.toBeInTheDocument();
   });
 
+  it("lists a transposed line once, not once per parent", () => {
+    const leaf = makeLeaf();
+    const root = makeRoot([leaf]);
+    // Same leaf reached through a second parent (a transposition).
+    root.children.push({ ...root.children[0], id: "branch-other", children: [leaf] });
+    render(<LineTree root={root} onBuild={mockOnBuild} onLearn={mockOnLearn} />);
+
+    expect(screen.getByText("1 line")).toBeInTheDocument();
+  });
+
   it("puts unnamed openings under Other Lines", () => {
     render(
       <LineTree

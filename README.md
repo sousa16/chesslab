@@ -64,7 +64,7 @@ An MCP (Model Context Protocol) server, so Claude can plan and review your train
 - Connect from Claude Code:
 
   ```bash
-  claude mcp add --transport http chesslab https://chesslab.pt/api/mcp --header "Authorization: Bearer clab_…"
+  claude mcp add --transport http chesslab https://www.chesslab.pt/api/mcp --header "Authorization: Bearer clab_…"
   ```
 
 - Stateless Streamable HTTP with JSON responses (no sessions, no server-sent events), in `src/lib/mcp/`. claude.ai's custom connectors need OAuth, which isn't implemented yet.

@@ -4,7 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { deleteRepertoireLine } from "@/lib/repertoireLineDelete";
 import { recomputeRepertoireLeaves } from "@/lib/repertoireLeaves";
-import type { Prisma } from "@prisma/client";
+import { readMoveNote } from "@/lib/repertoireNotes";
 
 // DELETE walks the user's (normally cached) tree to compute ancestor
 // cleanup and then re-checks position references. 60s mirrors save-line
@@ -13,7 +13,7 @@ export const maxDuration = 60;
 
 /**
  * PATCH /api/repertoire-entries/[id]
- * Update a repertoire entry (name, notes)
+ * Body: { note: string | null } — set or clear the move's note.
  */
 export async function PATCH(
   request: NextRequest,
@@ -27,36 +27,25 @@ export async function PATCH(
     }
 
     const { id } = await params;
-    const body = await request.json();
-    const { name, notes } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || !("note" in body)) {
+      return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+    }
+    const note = readMoveNote(body.note);
+    if (!note.ok) {
+      return NextResponse.json({ error: note.error }, { status: 400 });
+    }
 
-    // Find the entry and verify ownership
-    const entry = await prisma.repertoireEntry.findUnique({
-      where: { id },
-      include: {
-        repertoire: true,
-      },
+    // Scoped to the user's own entries: someone else's id is a 404.
+    const result = await prisma.repertoireEntry.updateMany({
+      where: { id, repertoire: { userId: session.user.id } },
+      data: { note: note.value },
     });
-
-    if (!entry) {
+    if (result.count === 0) {
       return NextResponse.json({ error: "Entry not found" }, { status: 404 });
     }
 
-    if (entry.repertoire.userId !== session.user.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
-
-    // Update the entry
-    const updateData: any = {};
-    if (name !== undefined) updateData.name = name;
-    if (notes !== undefined) updateData.notes = notes;
-    
-    const updatedEntry = await prisma.repertoireEntry.update({
-      where: { id },
-      data: updateData,
-    });
-
-    return NextResponse.json({ entry: updatedEntry });
+    return NextResponse.json({ success: true, note: note.value });
   } catch (error) {
     console.error("Error updating repertoire entry:", error);
     return NextResponse.json(

@@ -27,3 +27,21 @@ it("lists a transposed line once, not once per parent", async () => {
   expect(r.totalLines).toBe(1);
   expect(r.families).toEqual([{ name: "Vienna Game", lines: 1 }]);
 });
+
+it("lists the notes on the line's moves, labelled with move numbers", async () => {
+  const leaf = node("leaf", ["e4", "c6", "d4", "d5", "e5", "Bf5", "Nf3"]);
+  const root = node("e4", ["e4"], [node("d4", ["e4", "c6", "d4"], [node("e5", ["e4", "c6", "d4", "d5", "e5"], [leaf])])]);
+  (getCachedRepertoireTree as jest.Mock).mockResolvedValue({ root });
+  (prisma.repertoireEntry.findMany as jest.Mock).mockResolvedValue(
+    ["e4", "d4", "e5", "leaf"].map((id) => ({
+      id, phase: "learning", easeFactor: 2.5, nextReviewDate: new Date(0),
+      note: id === "e5" ? "Advance: gain space, aim for c3 and Be2." : id === "leaf" ? "Calm development." : null,
+    })),
+  );
+
+  const [line] = (await getRepertoireOverview("u", "white")).lines;
+  expect(line.notes).toEqual([
+    { move: "3.e5", note: "Advance: gain space, aim for c3 and Be2." },
+    { move: "4.Nf3", note: "Calm development." },
+  ]);
+});

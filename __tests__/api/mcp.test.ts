@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getRepertoireOverview } from "@/lib/repertoireOverview";
 import { deleteRepertoireLine } from "@/lib/repertoireLineDelete";
 import { resetRepertoireProgress } from "@/lib/repertoireReset";
+import { findEntryByMoves } from "@/lib/repertoireNotes";
 import { saveRepertoireLine } from "@/lib/repertoire";
 import { runGapAnalysis } from "@/lib/gapAnalysis";
 
@@ -20,12 +21,17 @@ jest.mock("@/lib/prisma", () => ({
     dailyActivity: { findMany: jest.fn() },
     drillSession: { count: jest.fn() },
     repertoire: { findMany: jest.fn() },
+    repertoireEntry: { update: jest.fn() },
     $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }));
 jest.mock("@/lib/repertoireOverview", () => ({ getRepertoireOverview: jest.fn() }));
 jest.mock("@/lib/repertoireLineDelete", () => ({ deleteRepertoireLine: jest.fn() }));
 jest.mock("@/lib/repertoireReset", () => ({ resetRepertoireProgress: jest.fn() }));
+jest.mock("@/lib/repertoireNotes", () => ({
+  ...jest.requireActual("@/lib/repertoireNotes"),
+  findEntryByMoves: jest.fn(),
+}));
 jest.mock("@/lib/repertoireLeaves", () => ({ recomputeRepertoireLeaves: jest.fn() }));
 jest.mock("@/lib/repertoire", () => ({
   ensureUserRepertoires: jest.fn(),
@@ -82,7 +88,7 @@ it("lists the planner and repertoire tools, marking destructive ones", async () 
   expect(Object.keys(byName).sort()).toEqual([
     "add_plan_items", "add_repertoire_line", "copy_week", "delete_plan_items", "delete_repertoire_line",
     "find_repertoire_gaps", "get_repertoire", "get_week_plan", "reset_repertoire_progress", "review_weeks",
-    "set_week_note", "update_plan_item",
+    "set_move_notes", "set_week_note", "update_plan_item",
   ]);
   expect(byName.reset_repertoire_progress.annotations.destructiveHint).toBe(true);
   expect(byName.delete_repertoire_line.annotations).toEqual({ destructiveHint: true });
@@ -149,6 +155,28 @@ it("resets the key owner's progress by line, family or colour", async () => {
   expect((await callTool("reset_repertoire_progress", { color: "white", family: "Nope" })).isError).toBe(true);
   reset.mockResolvedValueOnce({ status: "not_found" });
   expect((await callTool("reset_repertoire_progress", { line_id: "someone-elses" })).isError).toBe(true);
+});
+
+it("sets move notes one by one, reporting the ones it can't place", async () => {
+  const find = findEntryByMoves as jest.Mock;
+  find.mockResolvedValueOnce({ id: "e5" }).mockResolvedValueOnce({ error: '"1.e4 e5" must end with a white move' });
+  const r = await callTool("set_move_notes", {
+    color: "white",
+    notes: [
+      { moves: "1.e4 c6 2.d4 d5 3.e5", note: " Gain space. " },
+      { moves: "1.e4 e5", note: "x" },
+      { moves: "1.e4", note: "y".repeat(501) },
+    ],
+  });
+  expect(find).toHaveBeenNthCalledWith(1, "user-1", "white", ["e4", "c6", "d4", "d5", "e5"]);
+  expect(mp.repertoireEntry.update).toHaveBeenCalledTimes(1);
+  expect(mp.repertoireEntry.update).toHaveBeenCalledWith({ where: { id: "e5" }, data: { note: "Gain space." } });
+  expect(r.structuredContent.results).toEqual([
+    { moves: "1.e4 c6 2.d4 d5 3.e5", saved: "set" },
+    { moves: "1.e4 e5", error: '"1.e4 e5" must end with a white move' },
+    { moves: "1.e4", error: expect.stringMatching(/at most 500/) },
+  ]);
+  expect((await callTool("set_move_notes", { color: "white", notes: [] })).isError).toBe(true);
 });
 
 it("finds gaps against the key owner's repertoire", async () => {

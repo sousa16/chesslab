@@ -30,6 +30,7 @@ import {
 import { getRepertoireOverview } from "@/lib/repertoireOverview";
 import { deleteRepertoireLine } from "@/lib/repertoireLineDelete";
 import { resetRepertoireProgress } from "@/lib/repertoireReset";
+import { MAX_MOVE_NOTE_LENGTH, findEntryByMoves, readMoveNote } from "@/lib/repertoireNotes";
 import { convertSanToUci, ensureUserRepertoires, saveRepertoireLine } from "@/lib/repertoire";
 import { recomputeRepertoireLeaves } from "@/lib/repertoireLeaves";
 import { runGapAnalysis, type GapFilters } from "@/lib/gapAnalysis";
@@ -41,6 +42,7 @@ export const MCP_INSTRUCTIONS = [
   "Plan categories: " + PLAN_CATEGORIES.join(", ") + ".",
   "Never delete repertoire lines or plan items, or reset repertoire progress, without the user's",
   "explicit approval in the conversation: list what you would change and wait for their yes first.",
+  "The same goes for move notes: show the user the exact text and write only what they approve.",
 ].join(" ");
 
 // ── argument helpers ─────────────────────────────────────────────────────
@@ -425,6 +427,60 @@ const repertoireTools: ToolDefinition[] = [
         });
       }
       return { deletedMoves: r.deletedCount };
+    },
+  },
+  {
+    name: "set_move_notes",
+    title: "Set notes on repertoire moves",
+    description: `Attach a short note to one of the user's own moves: why the move is played and the plan that follows, in 1-3 sentences (max ${MAX_MOVE_NOTE_LENGTH} characters). Plans and ideas, not long variations. The app shows it after the move is played or revealed in training, and in the line viewer. A move shared by several lines (or reached by transposition) has one note. \`moves\` is the line from the start ending with the move being annotated, e.g. "1.e4 c6 2.d4 d5 3.e5 Bf5 4.Nf3" for White's 4.Nf3. An empty note removes it. Up to 50 notes per call; get_repertoire lists existing notes. Only write notes whose exact text the user approved.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        color: { type: "string", enum: ["white", "black"] },
+        notes: {
+          type: "array",
+          maxItems: 50,
+          items: {
+            type: "object",
+            properties: {
+              moves: { type: "string", description: "SAN moves from the start, ending with the annotated move" },
+              note: { type: "string", maxLength: MAX_MOVE_NOTE_LENGTH },
+            },
+            required: ["moves", "note"],
+          },
+        },
+      },
+      required: ["color", "notes"],
+    },
+    annotations: { idempotentHint: true },
+    handler: async (args, { userId }) => {
+      const color = colorArg(args);
+      if (!Array.isArray(args.notes) || args.notes.length === 0) throw new ToolError("notes must be a non-empty list");
+      if (args.notes.length > 50) throw new ToolError("At most 50 notes per call");
+      const results = [];
+      for (const item of args.notes as { moves?: unknown; note?: unknown }[]) {
+        const label = typeof item?.moves === "string" ? item.moves : "";
+        const note = readMoveNote(item?.note);
+        if (!note.ok) {
+          results.push({ moves: label, error: note.error });
+          continue;
+        }
+        let san: string[];
+        try {
+          san = sanMovesArg(item?.moves);
+        } catch (e) {
+          results.push({ moves: label, error: (e as Error).message });
+          continue;
+        }
+        const found = await findEntryByMoves(userId, color, san);
+        if ("error" in found) {
+          results.push({ moves: label, error: found.error });
+          continue;
+        }
+        await prisma.repertoireEntry.update({ where: { id: found.id }, data: { note: note.value } });
+        results.push({ moves: label, saved: note.value ? "set" : "cleared" });
+      }
+      return { results };
     },
   },
   {

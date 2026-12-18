@@ -80,6 +80,7 @@ export default async function TrainingPage({
           select: {
             id: true,
             expectedMove: true,
+            note: true,
             interval: true,
             easeFactor: true,
             repetitions: true,

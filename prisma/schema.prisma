@@ -130,6 +130,9 @@ model RepertoireEntry {
   // children yet — recompute will flip it if a later insertion makes it
   // an interior node.
   isLeaf            Boolean    @default(true)
+  // Why this move / the plan here. Shown after the move is played or
+  // revealed in training, and in the line viewer. Kept on reset.
+  note              String?
   openingId         String?
   opening           Opening?   @relation(fields: [openingId], references: [id])
   position          Position   @relation(fields: [positionId], references: [id], onDelete: Cascade)

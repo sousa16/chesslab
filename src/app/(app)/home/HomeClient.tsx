@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
+import { Chess } from "chess.js";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { ArrowLeftRight } from "lucide-react";
@@ -11,6 +12,7 @@ import { RepertoirePanel } from "@/components/RepertoirePanel";
 import { Board, BoardHandle } from "@/components/Board";
 import { BoardControls } from "@/components/BoardControls";
 import { Button } from "@/components/ui/button";
+import { MoveNote } from "@/components/MoveNote";
 import { useStartNavTransition } from "@/components/NavProgress";
 import type { TrainingStats } from "@/lib/trainingStats";
 
@@ -51,6 +53,40 @@ export default function HomeClient({ statsPromise }: HomeClientProps) {
     initialColor,
   );
   const [initialMoves, setInitialMoves] = useState<string[]>([]);
+  // Line viewer: which move is on the board, and the colour's move notes
+  // keyed "placement side castling|uci" (EP/clocks drift between tools).
+  const [moveIndex, setMoveIndex] = useState(-1);
+  const [moveNotes, setMoveNotes] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (initialMoves.length === 0) return;
+    let cancelled = false;
+    fetch(`/api/repertoire-entries/notes?color=${selectedColor}`)
+      .then((r) => (r.ok ? r.json() : { notes: [] }))
+      .then((d: { notes: { fen: string; move: string; note: string }[] }) => {
+        if (cancelled) return;
+        setMoveNotes(
+          new Map(d.notes.map((n) => [`${n.fen.split(" ").slice(0, 3).join(" ")}|${n.move}`, n.note])),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [initialMoves, selectedColor]);
+  // Note on the move just played on the board, if it's a noted move.
+  const lineNote = useMemo(() => {
+    if (moveIndex < 0 || moveIndex >= initialMoves.length || moveNotes.size === 0) return null;
+    try {
+      const g = new Chess();
+      for (const san of initialMoves.slice(0, moveIndex)) g.move(san);
+      const before = g.fen().split(" ").slice(0, 3).join(" ");
+      const mv = g.move(initialMoves[moveIndex]);
+      const note = moveNotes.get(`${before}|${mv.from}${mv.to}${mv.promotion ?? ""}`);
+      return note ? { label: mv.san, note } : null;
+    } catch {
+      return null;
+    }
+  }, [moveIndex, initialMoves, moveNotes]);
   const [initialFen, setInitialFen] = useState<string>("");
   const [lineOpening, setLineOpening] = useState<{
     name: string;
@@ -268,6 +304,7 @@ export default function HomeClient({ statsPromise }: HomeClientProps) {
               // on the initial position so they can step forward through
               // the line with the BoardControls below.
               landAtStart={initialMoves.length > 0}
+              onMoveIndexChange={setMoveIndex}
             />
           </div>
 
@@ -306,6 +343,12 @@ export default function HomeClient({ statsPromise }: HomeClientProps) {
               <ArrowLeftRight size={22} />
             </Button>
           </div>
+
+          {lineNote && (
+            <div className="w-full max-w-xl px-4 lg:px-0 flex-shrink-0 mt-2">
+              <MoveNote note={lineNote.note} label={lineNote.label} />
+            </div>
+          )}
 
           {/* Start Practice button — mobile only */}
           <div className="lg:hidden w-full px-4 flex-shrink-0 mt-3">

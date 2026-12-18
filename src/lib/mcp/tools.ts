@@ -29,6 +29,7 @@ import {
 } from "@/lib/planStore";
 import { getRepertoireOverview } from "@/lib/repertoireOverview";
 import { deleteRepertoireLine } from "@/lib/repertoireLineDelete";
+import { resetRepertoireProgress } from "@/lib/repertoireReset";
 import { convertSanToUci, ensureUserRepertoires, saveRepertoireLine } from "@/lib/repertoire";
 import { recomputeRepertoireLeaves } from "@/lib/repertoireLeaves";
 import { runGapAnalysis, type GapFilters } from "@/lib/gapAnalysis";
@@ -38,8 +39,8 @@ export const MCP_INSTRUCTIONS = [
   "trained with spaced repetition, and tactics drills.",
   "Dates are YYYY-MM-DD calendar days and weeks start on Monday; pass the user's local date.",
   "Plan categories: " + PLAN_CATEGORIES.join(", ") + ".",
-  "Never delete repertoire lines or plan items the user has not explicitly approved in the",
-  "conversation: list what you would delete and wait for their yes first.",
+  "Never delete repertoire lines or plan items, or reset repertoire progress, without the user's",
+  "explicit approval in the conversation: list what you would change and wait for their yes first.",
 ].join(" ");
 
 // ── argument helpers ─────────────────────────────────────────────────────
@@ -97,6 +98,18 @@ const itemFields = {
   title: { type: "string", maxLength: 200 },
   minutes: { type: "integer", minimum: 0, maximum: 600 },
   notes: { type: "string", maxLength: 2000 },
+  link: {
+    type: "string",
+    maxLength: 500,
+    description:
+      "Where the item's Start button goes: a chesslab path (e.g. /tactics/drills/<id>, /training, /tactics) or an https URL (e.g. a Chessable course). Omit to use the category default.",
+  },
+  targetCount: {
+    type: "integer",
+    minimum: 1,
+    maximum: 1000,
+    description: "Number of puzzles or opening positions to complete; the app counts them after Start.",
+  },
 };
 
 // ── planner tools ────────────────────────────────────────────────────────
@@ -144,6 +157,7 @@ const plannerTools: ToolDefinition[] = [
                 category: i.category,
                 title: i.title,
                 minutes: i.minutes,
+                ...(i.targetCount ? { targetCount: i.targetCount } : {}),
                 status: i.status,
                 ...(i.notes ? { notes: i.notes } : {}),
               })),
@@ -401,14 +415,46 @@ const repertoireTools: ToolDefinition[] = [
       if (typeof args.line_id !== "string") throw new ToolError("line_id is required");
       const r = await deleteRepertoireLine(userId, args.line_id);
       if (r.status !== "ok") throw new ToolError(`No repertoire line with id ${args.line_id}`);
-      after(async () => {
-        try {
-          await recomputeRepertoireLeaves(r.repertoireId);
-        } catch (e) {
-          console.error("Failed to recompute isLeaf after MCP delete:", e);
-        }
-      });
+      if (!r.leavesUpdated) {
+        after(async () => {
+          try {
+            await recomputeRepertoireLeaves(r.repertoireId);
+          } catch (e) {
+            console.error("Failed to recompute isLeaf after MCP delete:", e);
+          }
+        });
+      }
       return { deletedMoves: r.deletedCount };
+    },
+  },
+  {
+    name: "reset_repertoire_progress",
+    title: "Reset repertoire moves to learning",
+    description:
+      "Put moves back into the learning phase, due now as if new, for when the user hasn't trained in a long time and no longer knows lines the app still counts as mastered. The lines themselves are kept; their training progress is lost and can't be restored. Scope: `line_id` (a lineId from get_repertoire: that line's moves from where it branches off, plus anything below it), or `color` with an optional exact `family` name from get_repertoire (every line in that family), or `color` alone (the whole repertoire for that colour). Only call this after the user explicitly approved this exact reset.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        line_id: { type: "string" },
+        color: { type: "string", enum: ["white", "black"] },
+        family: { type: "string", description: "Family name as get_repertoire lists it, e.g. \"Caro-Kann Defense\"" },
+      },
+    },
+    annotations: { destructiveHint: true, idempotentHint: true },
+    handler: async (args, { userId }) => {
+      const lineId = typeof args.line_id === "string" ? args.line_id : "";
+      const color = args.color === "white" || args.color === "black" ? args.color : null;
+      const family = typeof args.family === "string" ? args.family.trim() : "";
+      if (!lineId && !color) throw new ToolError("Give line_id, or color with an optional family");
+      const r = await resetRepertoireProgress(
+        userId,
+        lineId ? { lineId } : family ? { color: color!, family } : { color: color! },
+      );
+      if (r.status !== "ok") throw new ToolError(`No repertoire line with id ${lineId}`);
+      if (r.resetCount === 0 && family) {
+        throw new ToolError(`No lines in family "${family}"; use a family name exactly as get_repertoire lists it`);
+      }
+      return { resetMoves: r.resetCount };
     },
   },
 ];

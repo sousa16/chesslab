@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { Hammer, GraduationCap } from "lucide-react";
+import { Hammer, GraduationCap, RotateCcw } from "lucide-react";
 import {
   PanelHeader,
   ColorBadge,
@@ -17,6 +17,7 @@ import {
 import {
   getCachedRepertoireSlot,
   setCachedRepertoireSlot,
+  pruneLine,
 } from "@/lib/repertoireCache";
 
 interface LineNode {
@@ -168,8 +169,14 @@ export function RepertoirePanel({
     }
   };
 
-  // Delete an entry and refresh
+  // Delete an entry. The line disappears at once, then one refetch syncs
+  // with the server in the background (LineTree gets no onRefresh, which
+  // used to fire a second, concurrent refetch). On failure the previous
+  // tree is put back.
   const handleDeleteEntry = async (nodeId: string): Promise<void> => {
+    const before = rootNode;
+    setRootNode((r) => pruneLine(r, nodeId));
+    const restore = () => setRootNode(before);
     try {
       const response = await fetch(`/api/repertoire-entries/${nodeId}`, {
         method: "DELETE",
@@ -184,12 +191,42 @@ export function RepertoirePanel({
         );
         fetchRepertoire();
       } else {
+        restore();
         const data = await response.json().catch(() => ({}));
         toast.error(data?.error || "Couldn't delete the line.");
       }
     } catch (error) {
       console.error("Error deleting entry:", error);
+      restore();
       toast.error("Network error deleting the line.");
+    }
+  };
+
+  // Reset moves to learning: one line, one family, or (no scope) the
+  // whole colour. The shared event refetches this panel (the ETag moves
+  // with updatedAt) and the home dashboard counts.
+  const handleReset = async (
+    scope: { lineId: string } | { family: string } | Record<string, never>,
+  ): Promise<void> => {
+    try {
+      const response = await fetch("/api/repertoire-entries/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ color, ...scope }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        toast.error(data?.error || "Couldn't reset.");
+        return;
+      }
+      const count = data?.resetCount ?? 0;
+      toast.success(
+        `${count} move${count === 1 ? "" : "s"} back in learning, due now.`,
+      );
+      window.dispatchEvent(new CustomEvent("training-stats-updated"));
+    } catch (error) {
+      console.error("Error resetting progress:", error);
+      toast.error("Network error resetting progress.");
     }
   };
 
@@ -247,9 +284,27 @@ export function RepertoirePanel({
 
       {/* Openings Tree */}
       <div className="flex-1 p-4 lg:p-5 overflow-hidden flex flex-col">
-        <h3 className="text-[10px] lg:text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 lg:mb-4">
-          Opening Lines
-        </h3>
+        <div className="flex items-center justify-between mb-3 lg:mb-4">
+          <h3 className="text-[10px] lg:text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            Opening Lines
+          </h3>
+          {rootNode && rootNode.children.length > 0 && (
+            <button
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Reset your whole ${color} repertoire to learning? The lines stay, but all their training progress is lost.`,
+                  )
+                ) {
+                  handleReset({});
+                }
+              }}
+              className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-amber-500"
+              title={`Reset every ${color} line to learning`}>
+              <RotateCcw size={12} /> Reset all
+            </button>
+          )}
+        </div>
         {isLoading ? (
           <div className="text-center py-8 lg:py-12">
             <div className="w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-surface-2 flex items-center justify-center mx-auto mb-3 lg:mb-4 animate-pulse">
@@ -282,8 +337,8 @@ export function RepertoirePanel({
               onLearnFamily={onLearnFamily}
               onDelete={handleDeleteEntry}
               onDeleteFamily={handleDeleteFamily}
+              onReset={handleReset}
               onLineClick={onLineClick}
-              onRefresh={fetchRepertoire}
             />
           </div>
         )}

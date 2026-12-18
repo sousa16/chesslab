@@ -1,6 +1,6 @@
 /**
  * POST /api/plan/items
- * Body: one item { date, category, title, minutes?, notes? }
+ * Body: one item { date, category, title, minutes?, notes?, link?, targetCount? }
  *       or { items: [...] } with up to MAX_ITEMS_PER_REQUEST items.
  * → 201 { items: PlanItemView[] }
  */

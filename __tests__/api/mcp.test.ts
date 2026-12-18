@@ -4,6 +4,7 @@ import { authenticateApiKey } from "@/lib/apiKeys";
 import { prisma } from "@/lib/prisma";
 import { getRepertoireOverview } from "@/lib/repertoireOverview";
 import { deleteRepertoireLine } from "@/lib/repertoireLineDelete";
+import { resetRepertoireProgress } from "@/lib/repertoireReset";
 import { saveRepertoireLine } from "@/lib/repertoire";
 import { runGapAnalysis } from "@/lib/gapAnalysis";
 
@@ -24,6 +25,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/repertoireOverview", () => ({ getRepertoireOverview: jest.fn() }));
 jest.mock("@/lib/repertoireLineDelete", () => ({ deleteRepertoireLine: jest.fn() }));
+jest.mock("@/lib/repertoireReset", () => ({ resetRepertoireProgress: jest.fn() }));
 jest.mock("@/lib/repertoireLeaves", () => ({ recomputeRepertoireLeaves: jest.fn() }));
 jest.mock("@/lib/repertoire", () => ({
   ensureUserRepertoires: jest.fn(),
@@ -79,8 +81,10 @@ it("lists the planner and repertoire tools, marking destructive ones", async () 
   const byName = Object.fromEntries(body.result.tools.map((t: any) => [t.name, t]));
   expect(Object.keys(byName).sort()).toEqual([
     "add_plan_items", "add_repertoire_line", "copy_week", "delete_plan_items", "delete_repertoire_line",
-    "find_repertoire_gaps", "get_repertoire", "get_week_plan", "review_weeks", "set_week_note", "update_plan_item",
+    "find_repertoire_gaps", "get_repertoire", "get_week_plan", "reset_repertoire_progress", "review_weeks",
+    "set_week_note", "update_plan_item",
   ]);
+  expect(byName.reset_repertoire_progress.annotations.destructiveHint).toBe(true);
   expect(byName.delete_repertoire_line.annotations).toEqual({ destructiveHint: true });
   expect(byName.get_repertoire.annotations).toEqual({ readOnlyHint: true });
 });
@@ -129,6 +133,22 @@ it("deletes only the key owner's lines", async () => {
   expect(deleteRepertoireLine).toHaveBeenCalledWith("user-1", "someone-elses");
   (deleteRepertoireLine as jest.Mock).mockResolvedValueOnce({ status: "ok", deletedCount: 3, repertoireId: "r1" });
   expect((await callTool("delete_repertoire_line", { line_id: "mine" })).structuredContent).toEqual({ deletedMoves: 3 });
+});
+
+it("resets the key owner's progress by line, family or colour", async () => {
+  const reset = resetRepertoireProgress as jest.Mock;
+  reset.mockResolvedValue({ status: "ok", resetCount: 4 });
+  expect((await callTool("reset_repertoire_progress", { line_id: "l1" })).structuredContent).toEqual({ resetMoves: 4 });
+  expect(reset).toHaveBeenLastCalledWith("user-1", { lineId: "l1" });
+  await callTool("reset_repertoire_progress", { color: "black", family: " Caro-Kann Defense " });
+  expect(reset).toHaveBeenLastCalledWith("user-1", { color: "black", family: "Caro-Kann Defense" });
+  await callTool("reset_repertoire_progress", { color: "white" });
+  expect(reset).toHaveBeenLastCalledWith("user-1", { color: "white" });
+  expect((await callTool("reset_repertoire_progress", {})).isError).toBe(true);
+  reset.mockResolvedValueOnce({ status: "ok", resetCount: 0 });
+  expect((await callTool("reset_repertoire_progress", { color: "white", family: "Nope" })).isError).toBe(true);
+  reset.mockResolvedValueOnce({ status: "not_found" });
+  expect((await callTool("reset_repertoire_progress", { line_id: "someone-elses" })).isError).toBe(true);
 });
 
 it("finds gaps against the key owner's repertoire", async () => {

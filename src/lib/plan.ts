@@ -39,6 +39,8 @@ export const MAX_PLAN_TITLE_LENGTH = 200;
 export const MAX_PLAN_NOTES_LENGTH = 2000;
 export const MAX_WEEK_NOTES_LENGTH = 5000;
 export const MAX_PLAN_MINUTES = 600;
+export const MAX_PLAN_TARGET = 1000;
+export const MAX_PLAN_LINK_LENGTH = 500;
 export const MAX_ITEMS_PER_DAY = 30;
 export const MAX_ITEMS_PER_REQUEST = 100;
 
@@ -97,6 +99,8 @@ export interface PlanItemInput {
   title: string;
   minutes: number | null;
   notes: string | null;
+  link: string | null;
+  targetCount: number | null;
 }
 
 export type PlanItemPatch = Partial<PlanItemInput> & { status?: PlanStatus };
@@ -110,6 +114,31 @@ function readMinutes(v: unknown): Validated<number | null> {
     return { ok: false, error: `minutes must be a whole number from 0 to ${MAX_PLAN_MINUTES}` };
   }
   return { ok: true, value: n };
+}
+
+function readTarget(v: unknown): Validated<number | null> {
+  if (v === undefined || v === null || v === "") return { ok: true, value: null };
+  const n = typeof v === "string" ? Number(v) : v;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > MAX_PLAN_TARGET) {
+    return { ok: false, error: `targetCount must be a whole number from 1 to ${MAX_PLAN_TARGET}` };
+  }
+  return { ok: true, value: n };
+}
+
+/** An in-app path ("/tactics/drills") or an http(s) URL. Anything else (javascript:, data:) is refused. */
+function readLink(v: unknown): Validated<string | null> {
+  if (v === undefined || v === null || v === "") return { ok: true, value: null };
+  if (typeof v !== "string") return { ok: false, error: "link must be text" };
+  const t = v.trim();
+  const bad = { ok: false as const, error: "link must be an app path starting with / or an http(s) URL" };
+  if (!t || t.length > MAX_PLAN_LINK_LENGTH) return bad;
+  if (t.startsWith("/")) return t.startsWith("//") || t.includes("\\") ? bad : { ok: true, value: t };
+  try {
+    const u = new URL(t);
+    return u.protocol === "https:" || u.protocol === "http:" ? { ok: true, value: u.href } : bad;
+  } catch {
+    return bad;
+  }
 }
 
 function readNotes(v: unknown): Validated<string | null> {
@@ -146,9 +175,21 @@ export function validatePlanItem(raw: unknown): Validated<PlanItemInput> {
   if (!minutes.ok) return minutes;
   const notes = readNotes(r.notes);
   if (!notes.ok) return notes;
+  const link = readLink(r.link);
+  if (!link.ok) return link;
+  const targetCount = readTarget(r.targetCount);
+  if (!targetCount.ok) return targetCount;
   return {
     ok: true,
-    value: { date, category: r.category, title: title.value, minutes: minutes.value, notes: notes.value },
+    value: {
+      date,
+      category: r.category,
+      title: title.value,
+      minutes: minutes.value,
+      notes: notes.value,
+      link: link.value,
+      targetCount: targetCount.value,
+    },
   };
 }
 
@@ -183,6 +224,16 @@ export function validatePlanPatch(raw: unknown): Validated<PlanItemPatch> {
     if (!n.ok) return n;
     out.notes = n.value;
   }
+  if ("link" in r) {
+    const l = readLink(r.link);
+    if (!l.ok) return l;
+    out.link = l.value;
+  }
+  if ("targetCount" in r) {
+    const t = readTarget(r.targetCount);
+    if (!t.ok) return t;
+    out.targetCount = t.value;
+  }
   if ("status" in r) {
     if (!isPlanStatus(r.status)) {
       return { ok: false, error: `status must be one of: ${PLAN_STATUSES.join(", ")}` };
@@ -200,8 +251,24 @@ export interface PlanItemView {
   title: string;
   minutes: number | null;
   notes: string | null;
+  link: string | null;
+  targetCount: number | null;
   status: PlanStatus;
   order: number;
+}
+
+/**
+ * Where an item's Start button goes: its own link, else a page chosen by
+ * category, else null (board or offline work: the timer runs on the planner).
+ */
+export function startHref(item: { category: PlanCategory; link: string | null }): string | null {
+  if (item.link) return item.link;
+  const byCategory: Partial<Record<PlanCategory, string>> = {
+    tactics: "/tactics/drills",
+    openings: "/training",
+    review: "/gaps",
+  };
+  return byCategory[item.category] ?? null;
 }
 
 export interface CategoryTotals {

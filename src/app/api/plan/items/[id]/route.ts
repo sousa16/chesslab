@@ -1,5 +1,5 @@
 /**
- * PATCH  /api/plan/items/:id  Body: any of { date, category, title, minutes, notes, status }
+ * PATCH  /api/plan/items/:id  Body: any of { date, category, title, minutes, notes, link, targetCount, status }
  * DELETE /api/plan/items/:id
  * Items that aren't the caller's answer 404.
  */

@@ -2,6 +2,7 @@ import {
   addDays,
   formatDay,
   parseDay,
+  startHref,
   summarizeItems,
   validatePlanItem,
   validatePlanPatch,
@@ -35,7 +36,7 @@ describe("plan validation", () => {
     const v = validatePlanItem({ date: "2026-12-17", category: "calculation", title: "  Yusupov ch. 6 ", minutes: 45, notes: " " });
     expect(v).toEqual({
       ok: true,
-      value: { date: parseDay("2026-12-17"), category: "calculation", title: "Yusupov ch. 6", minutes: 45, notes: null },
+      value: { date: parseDay("2026-12-17"), category: "calculation", title: "Yusupov ch. 6", minutes: 45, notes: null, link: null, targetCount: null },
     });
   });
 
@@ -72,5 +73,37 @@ describe("summarizeItems", () => {
       { category: "tactics", items: 3, done: 1, skipped: 1, plannedMinutes: 40, doneMinutes: 20 },
       { category: "games", items: 1, done: 1, skipped: 0, plannedMinutes: 60, doneMinutes: 60 },
     ]);
+  });
+});
+
+describe("plan item link and targetCount", () => {
+  const base = { date: "2026-12-21", category: "tactics", title: "Mates" };
+
+  it("accepts app paths and http(s) URLs", () => {
+    for (const link of ["/tactics/drills/abc", "https://www.chessable.com/x/", "http://example.com/"]) {
+      const v = validatePlanItem({ ...base, link });
+      expect(v.ok && v.value.link).toBe(link);
+    }
+  });
+
+  it("refuses script, protocol-relative and backslash links", () => {
+    for (const link of ["javascript:alert(1)", "data:text/html,x", "//evil.com", "/\\evil.com", "ftp://x"]) {
+      expect(validatePlanItem({ ...base, link }).ok).toBe(false);
+    }
+  });
+
+  it("validates targetCount", () => {
+    expect(validatePlanItem({ ...base, targetCount: 30 })).toMatchObject({ ok: true, value: { targetCount: 30 } });
+    expect(validatePlanItem({ ...base, targetCount: 0 }).ok).toBe(false);
+    expect(validatePlanItem({ ...base, targetCount: 1.5 }).ok).toBe(false);
+    expect(validatePlanPatch({ targetCount: null })).toEqual({ ok: true, value: { targetCount: null } });
+    expect(validatePlanPatch({ link: "" })).toEqual({ ok: true, value: { link: null } });
+  });
+
+  it("startHref prefers the item's link, then the category default", () => {
+    expect(startHref({ category: "endgames", link: "https://x.com/" })).toBe("https://x.com/");
+    expect(startHref({ category: "tactics", link: null })).toBe("/tactics/drills");
+    expect(startHref({ category: "openings", link: null })).toBe("/training");
+    expect(startHref({ category: "calculation", link: null })).toBeNull();
   });
 });

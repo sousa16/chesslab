@@ -57,6 +57,9 @@ export interface PuzzleBoardHandle {
   // current play position. Resolves a Promise the parent can await before
   // advancing to the next puzzle.
   revealRemaining: () => Promise<void>;
+  // Highlight the piece the user must move next. Returns false when there
+  // is nothing to hint (not solving, or already finished).
+  showHint: () => boolean;
 }
 
 const SOLUTION_STEP_MS = 600;
@@ -140,6 +143,9 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
     } | null>(null);
 
     const [analysis, setAnalysis] = useState<AnalysisLine | null>(null);
+    // From-square of the expected move, highlighted after a hint. Keyed to
+    // playStep so it clears itself once that move is played.
+    const [hint, setHint] = useState<{ step: number; square: string } | null>(null);
 
     // Solution playback animation when revealSolution flips on.
     const ticking = useRef(false);
@@ -296,6 +302,13 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
             };
         return {
           ...navHandle,
+          showHint: () => {
+            if (!playMode || revealingFromPlay || playStep >= totalUserMoves) return false;
+            const uci = moves[1 + 2 * playStep];
+            if (!uci) return false;
+            setHint({ step: playStep, square: uci.slice(0, 2) });
+            return true;
+          },
           // Animate the rest of the solution from where play stopped. Used
           // by the parent's "Show solution" button. Returns a Promise so
           // the parent can await playback before advancing.
@@ -335,7 +348,16 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
           },
         };
       },
-      [analysis, solutionFens.length, playStep, totalOpponentReplies],
+      [
+        analysis,
+        solutionFens.length,
+        playStep,
+        totalOpponentReplies,
+        playMode,
+        revealingFromPlay,
+        totalUserMoves,
+        moves,
+      ],
     );
 
     /**
@@ -582,6 +604,15 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
                 analysis || (playMode && !revealingFromPlay)
                   ? handlePieceDrop
                   : undefined,
+              squareStyles:
+                hint && hint.step === playStep && playMode && !revealingFromPlay && !analysis
+                  ? {
+                      [hint.square]: {
+                        boxShadow: "inset 0 0 0 4px rgba(250, 204, 21, 0.9)",
+                        backgroundColor: "rgba(250, 204, 21, 0.35)",
+                      },
+                    }
+                  : {},
               lightSquareStyle: { backgroundColor: boardColors.light },
               darkSquareStyle: { backgroundColor: boardColors.dark },
             }}

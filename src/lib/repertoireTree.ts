@@ -14,7 +14,7 @@
  * names) consistent across the UI.
  */
 
-import { Chess } from "chess.js";
+import { Chess, type Move } from "chess.js";
 import { sanPathToFen } from "./openings";
 
 // Compare FENs ignoring halfmove clock, fullmove number, and en passant
@@ -193,6 +193,13 @@ export function buildRepertoireTree(
   //    field would lose one). Keeping the linker focused on "does this
   //    reply land on a saved child fen?" makes the inner loop
   //    branch-free.
+  //
+  // 3) Each reply's resulting FEN comes from `moves({ verbose: true })`
+  //    (`Move.after`) instead of move/fen/undo per reply, and the reply
+  //    that links parent → child is kept per edge so the walk below can
+  //    replay it directly instead of searching all legal moves again.
+  //    Per edge, not per child: a transposed node has one bridge per parent.
+  const bridges = new Map<string, Map<string, Move>>(); // parentId → childId → reply
   for (const list of nodesByFen.values()) {
     for (const parent of list) {
       let postUserFen: string;
@@ -206,22 +213,18 @@ export function buildRepertoireTree(
       }
 
       const probe = new Chess(postUserFen);
-      const sanList = probe.moves();
-      const seen = new Set<string>();
-      for (const san of sanList) {
-        const m = probe.move(san);
-        if (!m) continue;
-        const childFen = probe.fen();
-        probe.undo();
+      const edges = new Map<string, Move>();
+      for (const m of probe.moves({ verbose: true })) {
         const childList =
-          nodesByFen.get(childFen) ?? nodesByFenKey.get(fenKey(childFen));
+          nodesByFen.get(m.after) ?? nodesByFenKey.get(fenKey(m.after));
         if (!childList) continue;
         for (const child of childList) {
-          if (seen.has(child.id)) continue;
-          seen.add(child.id);
+          if (edges.has(child.id)) continue;
+          edges.set(child.id, m);
           parent.children.push(child);
         }
       }
+      if (edges.size > 0) bridges.set(parent.id, edges);
     }
   }
 
@@ -284,6 +287,7 @@ export function buildRepertoireTree(
 
   const walk = (
     node: RepertoireTreeNode,
+    parentId: string,
     parentSans: string[],
     parentGame: Chess,
     rootFen: string,
@@ -297,8 +301,18 @@ export function buildRepertoireTree(
     const game = new Chess(parentGame.fen());
     const sans = [...parentSans];
 
-    // Bridge from parent's post-user state to node.fen via a single opp move.
-    const bridge = findBridgeMove(game, node.fen);
+    // Bridge from parent's post-user state to node.fen via a single opp
+    // move: the linker's reply for this edge, else search for it.
+    const known = bridges.get(parentId)?.get(node.id);
+    let bridge: Move | null = null;
+    if (known) {
+      try {
+        bridge = game.move({ from: known.from, to: known.to, promotion: known.promotion });
+      } catch {
+        bridge = null;
+      }
+    }
+    if (!bridge) bridge = findBridgeMove(game, node.fen);
     if (bridge) {
       sans.push(bridge.san);
       node.opponentMove = `${bridge.from}${bridge.to}${bridge.promotion ?? ""}`;
@@ -327,7 +341,7 @@ export function buildRepertoireTree(
     node.sanMoves = sans;
     node.rootFen = rootFen;
     for (const child of node.children)
-      walk(child, sans, game, rootFen, rootIsStandardStart, nextVisited);
+      walk(child, node.id, sans, game, rootFen, rootIsStandardStart, nextVisited);
   };
 
   const findOpeningWhiteMove = (targetFen: string): string | null => {
@@ -377,7 +391,7 @@ export function buildRepertoireTree(
     root.rootFen = root.fen;
     const rootVisited = new Set<string>([root.id]);
     for (const child of root.children)
-      walk(child, sans, game, root.fen, rootIsStandardStart, rootVisited);
+      walk(child, root.id, sans, game, root.fen, rootIsStandardStart, rootVisited);
   }
 
   return { roots, byEntryId };

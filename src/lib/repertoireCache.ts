@@ -48,3 +48,24 @@ export function clearCachedRepertoire(color?: "white" | "black"): void {
     slots.black = null;
   }
 }
+
+/**
+ * The tree as it will look after deleting `id`, mirroring the server's
+ * line delete: the node and its subtree go, and so does every ancestor
+ * left with no children. The virtual root (several top-level lines) stays.
+ */
+export function pruneLine<T extends { id: string; children: T[] }>(
+  node: T | null,
+  id: string,
+): T | null {
+  if (!node || node.id === id) return null;
+  if (node.children.length === 0) return node;
+  const children = node.children
+    .map((c) => pruneLine(c, id))
+    .filter((c): c is T => c !== null);
+  if (children.length === node.children.length && children.every((c, i) => c === node.children[i])) {
+    return node;
+  }
+  if (children.length === 0 && !node.id.startsWith("virtual-root-")) return null;
+  return { ...node, children };
+}

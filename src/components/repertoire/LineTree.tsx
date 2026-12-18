@@ -11,7 +11,7 @@
 
 "use client";
 
-import { ChevronDown, ChevronRight, Hammer, GraduationCap, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Hammer, GraduationCap, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 
@@ -39,7 +39,8 @@ interface LineTreeProps {
     openingName: string | null,
     openingEco: string | null,
   ) => void;
-  onRefresh?: () => void;
+  // Reset to learning: a line (leaf id) or a whole family.
+  onReset?: (scope: { lineId: string } | { family: string }) => Promise<void>;
 }
 
 const UNFAMILIED_LABEL = "Other Lines";
@@ -77,7 +78,7 @@ export function LineTree({
   onDelete,
   onDeleteFamily,
   onLineClick,
-  onRefresh,
+  onReset,
 }: LineTreeProps) {
   // Flatten to leaves. A "virtual root" (multiple distinct openings) wraps
   // multiple real roots; in that case its children are the real roots.
@@ -116,7 +117,7 @@ export function LineTree({
           onDelete={onDelete}
           onDeleteFamily={onDeleteFamily}
           onLineClick={onLineClick}
-          onRefresh={onRefresh}
+          onReset={onReset}
         />
       ))}
     </div>
@@ -136,7 +137,8 @@ interface FamilyGroupProps {
     openingName: string | null,
     openingEco: string | null,
   ) => void;
-  onRefresh?: () => void;
+  // Reset to learning: a line (leaf id) or a whole family.
+  onReset?: (scope: { lineId: string } | { family: string }) => Promise<void>;
 }
 
 function FamilyGroup({
@@ -148,7 +150,7 @@ function FamilyGroup({
   onDelete,
   onDeleteFamily,
   onLineClick,
-  onRefresh,
+  onReset,
 }: FamilyGroupProps) {
   const [deletingFamily, setDeletingFamily] = useState(false);
   // Single-line families auto-expand; multi-line families default collapsed.
@@ -214,6 +216,26 @@ function FamilyGroup({
             <GraduationCap size={13} />
           </Button>
         )}
+        {onReset && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 w-7 p-0 rounded-lg hover:bg-amber-500/15 hover:text-amber-500 flex-shrink-0 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity"
+            onClick={async (e) => {
+              e.stopPropagation();
+              if (
+                !window.confirm(
+                  `Reset every line under "${family}" to learning? The lines stay, but their training progress is lost.`,
+                )
+              ) {
+                return;
+              }
+              await onReset({ family });
+            }}
+            title={`Reset ${family} to learning`}>
+            <RotateCcw size={13} />
+          </Button>
+        )}
         {onDeleteFamily && family !== UNFAMILIED_LABEL && (
           <Button
             size="sm"
@@ -271,7 +293,7 @@ function FamilyGroup({
                     onLearn={onLearn}
                     onDelete={onDelete}
                     onLineClick={onLineClick}
-                    onRefresh={onRefresh}
+                    onReset={onReset}
                   />
                 ))}
               </div>
@@ -293,7 +315,8 @@ interface LineItemProps {
     openingName: string | null,
     openingEco: string | null,
   ) => void;
-  onRefresh?: () => void;
+  // Reset to learning: a line (leaf id) or a whole family.
+  onReset?: (scope: { lineId: string } | { family: string }) => Promise<void>;
 }
 
 function LineItem({
@@ -302,7 +325,7 @@ function LineItem({
   onLearn,
   onDelete,
   onLineClick,
-  onRefresh,
+  onReset,
 }: LineItemProps) {
   return (
     <div className="relative flex items-center gap-2 p-2 rounded-lg hover:bg-surface-2/60 transition-colors text-left group">
@@ -345,6 +368,26 @@ function LineItem({
           title="Practice this line">
           <GraduationCap size={13} />
         </Button>
+        {onReset && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 w-7 p-0 rounded-lg hover:bg-amber-500/15 hover:text-amber-500"
+            onClick={async (e) => {
+              e.stopPropagation();
+              if (
+                !confirm(
+                  "Reset this line to learning? It stays in your repertoire, but its training progress is lost.",
+                )
+              ) {
+                return;
+              }
+              await onReset({ lineId: node.id });
+            }}
+            title="Reset this line to learning">
+            <RotateCcw size={13} />
+          </Button>
+        )}
         {onDelete && (
           <Button
             size="sm"
@@ -358,7 +401,6 @@ function LineItem({
               if (!ok) return;
               try {
                 await onDelete(node.id);
-                onRefresh?.();
               } catch (err) {
                 console.error("Failed to delete entry:", err);
               }

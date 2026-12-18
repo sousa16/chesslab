@@ -22,6 +22,7 @@ import { type ReviewResponse } from "@/lib/sm2";
 import { useSettings } from "@/contexts/SettingsContext";
 import { playCorrectSound, playIncorrectSound } from "@/lib/sounds";
 import { recordReview } from "@/lib/statsCache";
+import { notifyPlanProgress } from "@/lib/planProgress";
 
 interface Position {
   id: string;
@@ -369,6 +370,7 @@ export default function TrainingClient({
           }),
         );
       } catch {}
+      notifyPlanProgress();
 
       fetch("/api/repertoire-entries/review", {
         method: "POST",

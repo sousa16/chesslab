@@ -143,6 +143,10 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
     } | null>(null);
 
     const [analysis, setAnalysis] = useState<AnalysisLine | null>(null);
+    // Tap-to-move: the square tapped first, tied to the position it was
+    // tapped in so any position change (a move, a reply, navigation)
+    // drops the selection without an effect.
+    const [selection, setSelection] = useState<{ fen: string; square: string } | null>(null);
     // From-square of the expected move, highlighted after a hint. Keyed to
     // playStep so it clears itself once that move is played.
     const [hint, setHint] = useState<{ step: number; square: string } | null>(null);
@@ -566,10 +570,77 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
 
     const cancelAnalysisPromotion = () => setPendingAnalysisPromotion(null);
 
+    // The position the user can move in right now, or null when the
+    // board isn't taking moves (solution playback, puzzle finished,
+    // promotion picker open).
+    const movableFen: string | null = analysis
+      ? pendingAnalysisPromotion
+        ? null
+        : analysis.branchIndex >= 0
+          ? analysis.branch[analysis.branchIndex]
+          : baseFen(analysis.baseIndex)
+      : playMode && !revealingFromPlay && !pendingPromotion && playStep < totalUserMoves
+        ? playFen
+        : null;
+
+    const selectedSquare =
+      selection && movableFen && selection.fen === movableFen ? selection.square : null;
+
+    // Legal destinations of the selected piece, for the move dots and to
+    // tell a move attempt from a stray tap.
+    const selectedTargets: string[] = (() => {
+      if (!selectedSquare || !movableFen) return [];
+      try {
+        return new Chess(movableFen)
+          .moves({ square: selectedSquare as never, verbose: true })
+          .map((m) => m.to);
+      } catch {
+        return [];
+      }
+    })();
+
+    const handleSquareTap = (square: string) => {
+      if (!movableFen) return;
+      let ownPiece = false;
+      try {
+        const g = new Chess(movableFen);
+        const piece = g.get(square as never);
+        ownPiece = !!piece && piece.color === g.turn();
+      } catch {
+        return;
+      }
+      if (selectedSquare && selectedSquare !== square && selectedTargets.includes(square)) {
+        setSelection(null);
+        handlePieceDrop({ sourceSquare: selectedSquare, targetSquare: square });
+        return;
+      }
+      // Tapping the selected piece again, or a square it can't reach,
+      // deselects; tapping another of your pieces selects that one. A
+      // stray tap is never counted as a wrong move.
+      setSelection(
+        ownPiece && square !== selectedSquare ? { fen: movableFen, square } : null,
+      );
+    };
+
     const boardColors = {
       light: "#c8c4bc",
       dark: "#5c6370",
     };
+
+    const selectionStyles: Record<string, React.CSSProperties> = selectedSquare
+      ? {
+          [selectedSquare]: { backgroundColor: "rgba(255, 200, 0, 0.45)" },
+          ...Object.fromEntries(
+            selectedTargets.map((sq) => [
+              sq,
+              {
+                background:
+                  "radial-gradient(circle, rgba(20, 20, 20, 0.35) 22%, transparent 24%)",
+              },
+            ]),
+          ),
+        }
+      : {};
 
     // Whose turn is it in the displayed position? Only enable dragging when
     // it's actually the user's turn — prevents accidental drags of opponent
@@ -604,15 +675,18 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
                 analysis || (playMode && !revealingFromPlay)
                   ? handlePieceDrop
                   : undefined,
-              squareStyles:
-                hint && hint.step === playStep && playMode && !revealingFromPlay && !analysis
+              onSquareClick: ({ square }) => handleSquareTap(square),
+              squareStyles: {
+                ...(hint && hint.step === playStep && playMode && !revealingFromPlay && !analysis
                   ? {
                       [hint.square]: {
                         boxShadow: "inset 0 0 0 4px rgba(250, 204, 21, 0.9)",
                         backgroundColor: "rgba(250, 204, 21, 0.35)",
                       },
                     }
-                  : {},
+                  : {}),
+                ...selectionStyles,
+              },
               lightSquareStyle: { backgroundColor: boardColors.light },
               darkSquareStyle: { backgroundColor: boardColors.dark },
             }}

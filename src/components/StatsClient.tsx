@@ -372,7 +372,7 @@ export default function StatsClient({
                     label="Recent acc"
                     value={
                       tacticsAdaptive.recentEwmaPct !== null
-                        ? `${Math.round(tacticsAdaptive.recentEwmaPct)}%`
+                        ? `${Math.floor(tacticsAdaptive.recentEwmaPct)}%`
                         : "—"
                     }
                   />
@@ -479,7 +479,7 @@ function MotifTable({ motifs }: { motifs: TacticsMotifStats[] }) {
                           ? "text-foreground"
                           : "text-amber-400"
                     }>
-                    {Math.round(m.recentEwmaPct)}%
+                    {Math.floor(m.recentEwmaPct)}%
                   </span>
                 ) : (
                   <span className="text-muted-foreground">—</span>

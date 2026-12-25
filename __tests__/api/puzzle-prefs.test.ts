@@ -17,6 +17,9 @@ jest.mock("@/lib/prisma", () => ({
       upsert: jest.fn(),
       update: jest.fn(),
     },
+    userMotifRating: {
+      updateMany: jest.fn(),
+    },
   },
 }));
 
@@ -166,5 +169,24 @@ describe("PATCH /api/puzzle-prefs", () => {
     );
     const res = await PATCH(patchReq({ mode: "mixed" }));
     expect(res.status).toBe(500);
+  });
+
+  it("sets the level on the global target and every motif", async () => {
+    const res = await PATCH(patchReq({ level: 1650 }));
+    expect(res.status).toBe(200);
+    expect(mockPrisma.userPuzzlePrefs.update).toHaveBeenCalledWith({
+      where: { userId: "u1" },
+      data: { currentTargetRating: 1650 },
+    });
+    expect(mockPrisma.userMotifRating.updateMany).toHaveBeenCalledWith({
+      where: { userId: "u1" },
+      data: { rating: 1650 },
+    });
+  });
+
+  it.each([599, 2601, 1500.5, "1500"])("rejects level %p with 400", async (level) => {
+    const res = await PATCH(patchReq({ level }));
+    expect(res.status).toBe(400);
+    expect(mockPrisma.userMotifRating.updateMany).not.toHaveBeenCalled();
   });
 });

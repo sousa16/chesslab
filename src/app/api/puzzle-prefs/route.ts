@@ -6,6 +6,9 @@
  * server-side controller maintains the rating setpoint. The response also
  * exposes the global EWMA so the UI can render an "85% target" indicator.
  *
+ * PATCH { level } sets the difficulty by hand: the global target and every
+ * motif's rating jump to it (used by the first-visit prompt and settings).
+ *
  * On first read, lazily provisions a row using the schema defaults, so the
  * client never has to special-case "no prefs yet".
  */
@@ -16,6 +19,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PUZZLE_CATEGORIES, type PuzzleCategory } from "@/lib/puzzleCategories";
 import { isCanonicalMotif } from "@/lib/motifs";
+import { MAX_RATING, MIN_RATING } from "@/lib/adaptiveRating";
 
 type PrefsRow = Awaited<ReturnType<typeof getOrCreatePrefs>>;
 
@@ -66,7 +70,22 @@ export async function PATCH(request: NextRequest) {
       mode?: string;
       blockedFilterMotif?: string | null;
       enabledCategories?: PuzzleCategory[];
+      currentTargetRating?: number;
     } = {};
+
+    if (body.level !== undefined) {
+      if (
+        !Number.isInteger(body.level) ||
+        body.level < MIN_RATING ||
+        body.level > MAX_RATING
+      ) {
+        return NextResponse.json(
+          { error: `level must be a whole number from ${MIN_RATING} to ${MAX_RATING}` },
+          { status: 400 },
+        );
+      }
+      data.currentTargetRating = body.level;
+    }
 
     if (typeof body.mode === "string") {
       if (!["auto", "blocked", "mixed"].includes(body.mode)) {
@@ -106,6 +125,12 @@ export async function PATCH(request: NextRequest) {
       where: { userId },
       data,
     });
+    if (data.currentTargetRating !== undefined) {
+      await prisma.userMotifRating.updateMany({
+        where: { userId },
+        data: { rating: data.currentTargetRating },
+      });
+    }
     return NextResponse.json(serializePrefs(prefs));
   } catch (err) {
     console.error("Error updating puzzle prefs:", err);

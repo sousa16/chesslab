@@ -55,6 +55,7 @@ import {
 } from "@/lib/motifs";
 import type { ReviewResponse } from "@/lib/sm2";
 import { parsePuzzleMoves } from "@/lib/puzzleMoves";
+import { MAX_RATING, MIN_RATING, clampRating } from "@/lib/adaptiveRating";
 import { recordReview } from "@/lib/statsCache";
 import { notifyPlanProgress } from "@/lib/planProgress";
 import type { AnalysisResponse } from "@/app/api/analysis/route";
@@ -97,6 +98,17 @@ interface Prefs {
   globalCorrect: number;
 }
 
+interface PrefsPatch {
+  mode?: SelectionMode;
+  blockedFilterMotif?: string | null;
+  enabledCategories?: PuzzleCategory[];
+  /** Sets the puzzle level (global and every motif) by hand. */
+  level?: number;
+}
+
+/** chess.com/Lichess puzzle rating → starting level, ~85% solve rate. */
+const levelFromPuzzleRating = (rating: number) => clampRating(rating - 300);
+
 interface MotifProgress {
   motif: CanonicalMotif;
   label: string;
@@ -133,6 +145,7 @@ export default function TacticsClient() {
 
   // Adaptive state
   const [prefs, setPrefs] = useState<Prefs | null>(null);
+  const [levelPromptDismissed, setLevelPromptDismissed] = useState(false);
   const [motifProgress, setMotifProgress] = useState<MotifProgress[] | null>(
     null,
   );
@@ -477,13 +490,13 @@ export default function TacticsClient() {
   }, [empty, puzzle?.id, solutionShown, submitting, wrongAttempts, hintUsed]);
 
   // Prefs mutators
-  const updatePrefs = async (patch: {
-    mode?: SelectionMode;
-    blockedFilterMotif?: string | null;
-    enabledCategories?: PuzzleCategory[];
-  }) => {
+  const updatePrefs = async (patch: PrefsPatch) => {
     if (!prefs) return;
-    setPrefs({ ...prefs, ...patch });
+    setPrefs({
+      ...prefs,
+      ...patch,
+      ...(patch.level !== undefined && { currentTargetRating: patch.level }),
+    });
     try {
       const res = await fetch("/api/puzzle-prefs", {
         method: "PATCH",
@@ -774,7 +787,11 @@ export default function TacticsClient() {
                 />
               }
             />
-            <Stat label="Level" value={prefs?.currentTargetRating ?? "—"} />
+            <Stat
+              label="Puzzle level"
+              value={prefs?.currentTargetRating ?? "—"}
+              title="New puzzles are picked near this rating. It rises when you solve and drops when you miss, aiming for you to solve about 85%."
+            />
           </div>
 
           <Button
@@ -791,6 +808,15 @@ export default function TacticsClient() {
         </div>
       </aside>
 
+      {prefs && prefs.globalAttempts === 0 && !levelPromptDismissed && (
+        <FirstLevelPrompt
+          onSubmit={(rating) => {
+            setLevelPromptDismissed(true);
+            updatePrefs({ level: levelFromPuzzleRating(rating) });
+          }}
+          onSkip={() => setLevelPromptDismissed(true)}
+        />
+      )}
       {prefs && isSettingsOpen && (
         <SettingsDrawer
           prefs={prefs}
@@ -807,13 +833,15 @@ function Stat({
   label,
   value,
   icon,
+  title,
 }: {
   label: string;
   value: number | string;
   icon?: React.ReactNode;
+  title?: string;
 }) {
   return (
-    <div className="glass-card rounded-xl p-2.5">
+    <div className="glass-card rounded-xl p-2.5" title={title}>
       <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">
         {label}
       </p>
@@ -822,6 +850,70 @@ function Stat({
         <p className="text-lg font-semibold text-foreground tabular-nums">
           {value}
         </p>
+      </div>
+    </div>
+  );
+}
+
+function LevelInput({
+  initial,
+  button,
+  onSubmit,
+}: {
+  initial?: number;
+  button: string;
+  onSubmit: (value: number) => void;
+}) {
+  const [value, setValue] = useState(initial ? String(initial) : "");
+  const n = Number(value);
+  const valid = Number.isInteger(n) && n >= MIN_RATING && n <= MAX_RATING;
+  return (
+    <form
+      className="flex gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) onSubmit(n);
+      }}>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={MIN_RATING}
+        max={MAX_RATING}
+        step={1}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-surface-2 border border-border/50 text-sm text-foreground tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/50"
+      />
+      <Button type="submit" disabled={!valid} className="h-10">
+        {button}
+      </Button>
+    </form>
+  );
+}
+
+/** Shown on the very first visit, before any puzzle has been rated. */
+function FirstLevelPrompt({
+  onSubmit,
+  onSkip,
+}: {
+  onSubmit: (rating: number) => void;
+  onSkip: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div className="bg-solid border border-border/50 w-full max-w-sm rounded-2xl p-5 space-y-3">
+        <h3 className="text-base font-semibold text-foreground">
+          What&apos;s your puzzle rating?
+        </h3>
+        <p className="text-sm text-muted-foreground leading-snug">
+          Your chess.com or Lichess puzzle rating, or your rapid rating if you
+          don&apos;t know it. Puzzles start a bit below it, where you&apos;ll
+          solve most of them, and adjust as you go.
+        </p>
+        <LevelInput button="Start" onSubmit={onSubmit} />
+        <Button variant="ghost" className="w-full" onClick={onSkip}>
+          Skip
+        </Button>
       </div>
     </div>
   );
@@ -840,11 +932,7 @@ function SettingsDrawer({
   prefs: Prefs;
   motifProgress: MotifProgress[] | null;
   onClose: () => void;
-  onUpdate: (patch: {
-    mode?: SelectionMode;
-    blockedFilterMotif?: string | null;
-    enabledCategories?: PuzzleCategory[];
-  }) => void;
+  onUpdate: (patch: PrefsPatch) => void;
 }) {
   const MODE_LABELS: Record<SelectionMode, string> = {
     auto: "Auto — pick what I need",
@@ -872,6 +960,22 @@ function SettingsDrawer({
         </div>
 
         <div className="p-4 lg:p-5 space-y-5">
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block mb-2">
+              Puzzle level
+            </label>
+            <LevelInput
+              initial={prefs.currentTargetRating}
+              button="Set"
+              onSubmit={(level) => onUpdate({ level })}
+            />
+            <p className="text-[11px] text-muted-foreground mt-1.5 leading-snug">
+              New puzzles are picked near this rating. It goes up when you
+              solve and down when you miss, so you solve about 85%. Set it here
+              to jump straight to a level; every motif moves with it.
+            </p>
+          </div>
+
           <div>
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block mb-2">
               Mode

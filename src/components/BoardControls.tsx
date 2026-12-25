@@ -8,6 +8,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useArrowKeys } from "@/lib/useArrowKeys";
 
 interface BoardControlsProps {
   onFirstMove?: () => void;
@@ -26,6 +27,7 @@ export function BoardControls({
   onReset,
   isDisabled = false,
 }: BoardControlsProps) {
+  useArrowKeys(onPreviousMove, onNextMove, !isDisabled);
   return (
     <div className="glass-card rounded-xl lg:rounded-2xl px-1.5 lg:px-2 py-1 lg:py-1.5 inline-flex items-center gap-0.5 lg:gap-1">
       <Button

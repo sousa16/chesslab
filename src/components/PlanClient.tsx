@@ -5,6 +5,7 @@
  * category, chesslab's own activity for the week, and review notes.
  */
 import { useEffect, useMemo, useState } from "react";
+import { useArrowKeys } from "@/lib/useArrowKeys";
 import { useRouter } from "next/navigation";
 import {
   CalendarCheck,
@@ -305,6 +306,7 @@ export default function PlanClient() {
   // Data from the previous week stays in state until the new week arrives.
   const data = loaded?.weekStart === weekStart ? loaded : null;
   const shiftWeek = (n: number) => setWeekStart(formatDay(addDays(parseDay(weekStart)!, 7 * n)));
+  useArrowKeys(() => shiftWeek(-1), () => shiftWeek(1));
   const thisWeek = formatDay(weekStartOf(parseDay(today)!));
   const lastDay = formatDay(addDays(parseDay(weekStart)!, 6));
   const empty = data?.days.every((d) => d.items.length === 0) ?? false;

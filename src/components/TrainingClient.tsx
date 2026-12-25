@@ -14,6 +14,7 @@ import {
   Dumbbell,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useArrowKeys } from "@/lib/useArrowKeys";
 import { Logo } from "@/components/Logo";
 import { MobileNav } from "@/components/MobileNav";
 import { Board, BoardHandle } from "@/components/Board";
@@ -348,31 +349,12 @@ export default function TrainingClient({
   const stepForward = () => jumpToPly(displayedPly + 1);
   const returnToLive = () => setNavPly(null);
 
-  // Left/Right arrows = the previous/next move buttons. Re-subscribes each
-  // render so it always sees the current ply.
-  const arrowsEnabled = !sessionComplete && chainReachesLive && totalPlies > 0;
-  useEffect(() => {
-    if (!arrowsEnabled) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      e.preventDefault();
-      if (e.key === "ArrowLeft" && canStepBack) stepBack();
-      if (e.key === "ArrowRight" && canStepForward) stepForward();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  // Left/Right arrows = the previous/next move buttons.
+  useArrowKeys(
+    canStepBack ? stepBack : undefined,
+    canStepForward ? stepForward : undefined,
+    !sessionComplete && chainReachesLive && totalPlies > 0,
+  );
 
   // Get the expected move in a readable format
   const getExpectedMoveDisplay = () => {

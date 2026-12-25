@@ -23,8 +23,9 @@
 
 export const TARGET_SUCCESS_RATE = 0.85;
 
-// Unlock threshold on the EWMA (see updateMotifRating).
-const LOW = 0.8;
+// Unlock rule (see updateMotifRating). Shown in the Tactics motif panel.
+export const UNLOCK_ATTEMPTS = 20;
+export const UNLOCK_SUCCESS = 0.8;
 
 // Smoothing factor for the EWMA. α=0.15 gives a ~5-attempt half-life on
 // recent form — fast enough to react to a real difficulty mismatch, slow
@@ -86,7 +87,8 @@ export function updateMotifRating(
   // Unlock criterion: ≥20 attempts AND EWMA ≥ 0.80 (the lower edge of the
   // hysteresis band). Sticky once true — bad days shouldn't relock.
   const alreadyUnlocked = prior.unlocked;
-  const meetsCriteria = attempts >= 20 && ewmaSuccess >= LOW;
+  const meetsCriteria =
+    attempts >= UNLOCK_ATTEMPTS && ewmaSuccess >= UNLOCK_SUCCESS;
   const unlocked = alreadyUnlocked || meetsCriteria;
   const becameUnlocked = !alreadyUnlocked && unlocked;
 

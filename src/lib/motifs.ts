@@ -32,16 +32,28 @@ export type CanonicalMotif = (typeof CANONICAL_MOTIFS)[number];
 
 const MOTIF_SET = new Set<string>(CANONICAL_MOTIFS);
 
+// Lichess tags decoys as "attraction"; no catalog puzzle says "decoy".
+const THEME_ALIASES: Record<string, CanonicalMotif> = { attraction: "decoy" };
+
+/** Catalog theme tags that count as this motif (for puzzle queries). */
+export function themesForMotif(motif: CanonicalMotif): string[] {
+  return [
+    motif,
+    ...Object.keys(THEME_ALIASES).filter((t) => THEME_ALIASES[t] === motif),
+  ];
+}
+
 /**
  * Intersect a puzzle's themes with the canonical list — used when crediting
  * an attempt to its motifs in /api/puzzles/review.
  */
 export function canonicalMotifsFromThemes(themes: string[]): CanonicalMotif[] {
-  const out: CanonicalMotif[] = [];
+  const out = new Set<CanonicalMotif>();
   for (const t of themes) {
-    if (MOTIF_SET.has(t)) out.push(t as CanonicalMotif);
+    if (MOTIF_SET.has(t)) out.add(t as CanonicalMotif);
+    else if (THEME_ALIASES[t]) out.add(THEME_ALIASES[t]);
   }
-  return out;
+  return [...out];
 }
 
 /**

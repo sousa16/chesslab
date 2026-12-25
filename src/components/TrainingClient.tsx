@@ -348,6 +348,32 @@ export default function TrainingClient({
   const stepForward = () => jumpToPly(displayedPly + 1);
   const returnToLive = () => setNavPly(null);
 
+  // Left/Right arrows = the previous/next move buttons. Re-subscribes each
+  // render so it always sees the current ply.
+  const arrowsEnabled = !sessionComplete && chainReachesLive && totalPlies > 0;
+  useEffect(() => {
+    if (!arrowsEnabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      if (e.key === "ArrowLeft" && canStepBack) stepBack();
+      if (e.key === "ArrowRight" && canStepForward) stepForward();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   // Get the expected move in a readable format
   const getExpectedMoveDisplay = () => {
     if (!currentEntry) return "";

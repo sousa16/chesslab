@@ -89,7 +89,7 @@ const samplePrefs = {
   enabledCategories: ["middlegame", "endgame"],
   currentTargetRating: 1200,
   globalEwmaSuccess: 0.5,
-  globalAttempts: 0,
+  globalAttempts: 10,
   globalCorrect: 0,
 };
 
@@ -178,6 +178,30 @@ describe("TacticsClient", () => {
     expect(board).toHaveAttribute("data-fen", samplePuzzle.fen);
     expect(screen.getByText("Skip")).toBeInTheDocument();
     expect(screen.getByText("Show solution")).toBeInTheDocument();
+  });
+
+  it("asks a first-time user for their puzzle rating and sets the level 300 below it", async () => {
+    mockFetchSequence([
+      { ...samplePrefs, globalAttempts: 0 },
+      { puzzle: samplePuzzle, review: null, dueCount: 0, source: "new" },
+      "pending",
+    ]);
+    renderClient();
+    await screen.findByText(/What's your puzzle rating/i);
+
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "2000" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText("Start"));
+    });
+
+    const patch = (fetch as jest.Mock).mock.calls.find(
+      ([url, init]) =>
+        url === "/api/puzzle-prefs" && init?.method === "PATCH",
+    );
+    expect(JSON.parse(patch![1].body)).toEqual({ level: 1700 });
+    expect(screen.queryByText(/What's your puzzle rating/i)).toBeNull();
   });
 
   function mockOnePuzzleThenPending() {

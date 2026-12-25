@@ -119,4 +119,24 @@ describe("GET /api/puzzles/next", () => {
     expect(json.source).toBe("empty");
     expect(json.puzzle).toBeNull();
   });
+
+  it("keeps a motif's puzzle level within 150 of the overall level", async () => {
+    mockPrisma.puzzleReview.findFirst.mockResolvedValue(null);
+    mockPrisma.userPuzzlePrefs.findUnique.mockResolvedValue({
+      currentTargetRating: 1950,
+      mode: "auto",
+      blockedFilterMotif: null,
+      enabledCategories: ["middlegame"],
+    } as any);
+    mockPrisma.userMotifRating.findMany.mockResolvedValue([
+      { motif: "fork", rating: 850, attempts: 0, unlocked: false },
+    ] as any);
+    mockPrisma.$queryRaw.mockResolvedValue([samplePuzzle]);
+
+    const res = await GET(new NextRequest("http://localhost/api/puzzles/next"));
+    const json = await res.json();
+
+    expect(json.focusMotif).toBe("fork");
+    expect(json.targetRating).toBe(1800);
+  });
 });

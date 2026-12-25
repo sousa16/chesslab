@@ -7,23 +7,23 @@
  * the learner there and pattern acquisition is fastest; train much harder
  * and most of the time is spent stuck rather than encoding patterns.
  *
- * Design:
- *  - Maintain a rolling EWMA of correctness per motif (and one global).
- *  - When EWMA leaves the [LOW, HIGH] band, bump the rating setpoint up/down.
- *  - Larger steps during the cold-start window (first 20 attempts) so a new
- *    user converges in a session, not a month.
+ * Design: an Elo update aimed at the 85% point. `rating` is the puzzle
+ * rating to serve. The expected success on a puzzle rated r is
+ *   E = 1 / (1 + 10^((r - rating - OFFSET) / 400)),
+ * with OFFSET chosen so E = 0.85 when r = rating. After each attempt,
+ * rating += K × (result - E). On a puzzle at the target that is +10 for a
+ * solve and -57 for a miss, so the rating settles where the user solves 85%.
+ * Using the puzzle's real rating means an easy puzzle solved (or a hard one
+ * missed) barely moves it. The first 20 attempts use double K so a new user
+ * or motif converges in a session.
  *
- * The controller is intentionally simple — proportional, not PID. SRS
- * already handles long-horizon retention; this only has to keep difficulty
- * sane between attempts.
+ * The EWMA of correctness is still tracked, but only for the unlock rule and
+ * the stats display; it does not move the rating.
  */
 
 export const TARGET_SUCCESS_RATE = 0.85;
 
-// Hysteresis window. Tightening either side will oscillate the rating; loosening
-// drifts away from the 85% target. ±5pp matches roughly one std-error on a
-// 20-trial EWMA, so we wait until the signal is plausibly real.
-const HIGH = 0.9;
+// Unlock threshold on the EWMA (see updateMotifRating).
 const LOW = 0.8;
 
 // Smoothing factor for the EWMA. α=0.15 gives a ~5-attempt half-life on
@@ -31,10 +31,11 @@ const LOW = 0.8;
 // enough that a single bad puzzle doesn't whiplash the controller.
 const ALPHA = 0.15;
 
-// Step sizes in puzzle-rating points. Cold-start step is bigger because a
-// brand-new user/motif has no signal yet — converge fast, then settle.
-const STEP_NORMAL = 25;
-const STEP_COLD = 50;
+// ~301 points: a player solves 85% of puzzles rated this far below them.
+const OFFSET =
+  400 * Math.log10(TARGET_SUCCESS_RATE / (1 - TARGET_SUCCESS_RATE));
+const K = 67;
+const COLD_MULTIPLIER = 2;
 const COLD_THRESHOLD = 20;
 
 // Clamps. 600 keeps us above the absolute floor of the puzzle catalog;
@@ -70,22 +71,17 @@ export interface MotifRatingUpdate {
 export function updateMotifRating(
   prior: MotifRatingState,
   isCorrect: boolean,
+  puzzleRating: number,
 ): MotifRatingUpdate {
   const hit = isCorrect ? 1 : 0;
   const ewmaSuccess = (1 - ALPHA) * prior.ewmaSuccess + ALPHA * hit;
   const attempts = prior.attempts + 1;
   const correct = prior.correct + hit;
 
-  const step = attempts <= COLD_THRESHOLD ? STEP_COLD : STEP_NORMAL;
-
-  let rating = prior.rating;
-  // Only react once we have at least 3 attempts in the window — otherwise
-  // the EWMA is dominated by the 0.5 seed and we'd see spurious bumps.
-  if (attempts >= 3) {
-    if (ewmaSuccess > HIGH) rating += step;
-    else if (ewmaSuccess < LOW) rating -= step;
-  }
-  rating = Math.max(MIN_RATING, Math.min(MAX_RATING, rating));
+  const k = attempts <= COLD_THRESHOLD ? K * COLD_MULTIPLIER : K;
+  const expected =
+    1 / (1 + 10 ** ((puzzleRating - prior.rating - OFFSET) / 400));
+  const rating = clampRating(prior.rating + k * (hit - expected));
 
   // Unlock criterion: ≥20 attempts AND EWMA ≥ 0.80 (the lower edge of the
   // hysteresis band). Sticky once true — bad days shouldn't relock.
@@ -104,6 +100,10 @@ export function updateMotifRating(
   };
 }
 
+export function clampRating(rating: number): number {
+  return Math.max(MIN_RATING, Math.min(MAX_RATING, Math.round(rating)));
+}
+
 /**
  * Seed values for a fresh per-user-per-motif row. Starts EWMA at 0.5 (no
  * evidence either way) and rating at the user's global currentTargetRating
@@ -112,7 +112,7 @@ export function updateMotifRating(
  */
 export function seedMotifRating(globalTargetRating: number): MotifRatingState {
   return {
-    rating: Math.max(MIN_RATING, Math.min(MAX_RATING, globalTargetRating)),
+    rating: clampRating(globalTargetRating),
     ewmaSuccess: 0.5,
     attempts: 0,
     correct: 0,

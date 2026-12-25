@@ -32,6 +32,9 @@ import { prisma } from "@/lib/prisma";
 import { PUZZLE_CATEGORIES } from "@/lib/puzzleCategories";
 import { CANONICAL_MOTIFS, isCanonicalMotif } from "@/lib/motifs";
 
+/** Max distance between a motif's puzzle level and the overall level. */
+const MOTIF_SPREAD = 150;
+
 const DEFAULT_PREFS = {
   currentTargetRating: 1200,
   mode: "auto" as const,
@@ -247,8 +250,17 @@ async function resolveCandidates(
   }
   locked.sort((a, b) => a.attempts - b.attempts);
 
+  // Auto mode rotates through the locked motifs, so serving each at its own
+  // rating made consecutive puzzles jump (e.g. 850 → 1950 → 850). A weak
+  // motif may sit a little lower than the overall level, never far from it.
   const out: Array<{ focusMotif: string | null; targetRating: number }> =
-    locked.map((l) => ({ focusMotif: l.motif, targetRating: l.rating }));
+    locked.map((l) => ({
+      focusMotif: l.motif,
+      targetRating: Math.max(
+        currentTargetRating - MOTIF_SPREAD,
+        Math.min(currentTargetRating + MOTIF_SPREAD, l.rating),
+      ),
+    }));
 
   // Always append a mixed-pool fallback. Means a thin motif catalog (or an
   // unlucky enabled-categories filter) never strands the user — once the

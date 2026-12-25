@@ -195,6 +195,9 @@ describe("POST /api/puzzles/review", () => {
         }),
       }),
     );
+    // A due review is a repeat; it must not move the difficulty level.
+    expect(mockPrisma.userPuzzlePrefs.update).not.toHaveBeenCalled();
+    expect(mockPrisma.userMotifRating.upsert).not.toHaveBeenCalled();
   });
 
   it("treats another user's custom puzzle as not found", async () => {
@@ -231,6 +234,7 @@ describe("POST /api/puzzles/review", () => {
       id: "puz-1",
       themes: ["fork"],
       ownerId: null,
+      rating: 1500,
     });
     await POST(makeRequest({ puzzleId: "puz-1", response: "easy" }));
     expect(mockPrisma.userPuzzlePrefs.upsert).toHaveBeenCalled();

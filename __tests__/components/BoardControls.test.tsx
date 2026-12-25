@@ -93,3 +93,32 @@ describe("BoardControls Component", () => {
     );
   });
 });
+
+describe("BoardControls arrow keys", () => {
+  it("Left/Right call previous/next, but not while typing or when disabled", () => {
+    const prev = jest.fn();
+    const next = jest.fn();
+    const { rerender, container } = render(
+      <div>
+        <input data-testid="field" />
+        <BoardControls onPreviousMove={prev} onNextMove={next} />
+      </div>,
+    );
+
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(prev).toHaveBeenCalledTimes(1);
+    expect(next).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(container.querySelector("input")!, { key: "ArrowRight" });
+    expect(next).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <div>
+        <BoardControls onPreviousMove={prev} onNextMove={next} isDisabled />
+      </div>,
+    );
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+});

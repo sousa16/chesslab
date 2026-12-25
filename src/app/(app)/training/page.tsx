@@ -3,6 +3,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTrainingEnrichment } from "@/lib/trainingEnrichment";
 import TrainingClient from "@/components/TrainingClient";
+import { backlogFirst } from "@/lib/reviewOrder";
 
 interface TrainingPageProps {
   searchParams: Promise<{
@@ -85,6 +86,7 @@ export default async function TrainingPage({
             easeFactor: true,
             repetitions: true,
             nextReviewDate: true,
+            lastReviewDate: true,
             phase: true,
             learningStepIndex: true,
             position: {
@@ -144,7 +146,12 @@ export default async function TrainingPage({
         if (include(e)) ordered.push(e);
       }
 
-      const enrichedEntries = ordered.map((entry) => {
+      // Review mode: cards reviewed in the last few hours (mostly ones the
+      // user just failed) go after the untouched backlog, so restarting a
+      // session doesn't bury the cards further down the tree.
+      const sessionOrder = dueOnly ? backlogFirst(ordered, now) : ordered;
+
+      const enrichedEntries = sessionOrder.map((entry) => {
         // Pull opening enrichment straight from the cached map. Falls back
         // to {null, null, []} for entries the cache hasn't seen yet (e.g.,
         // race with a very recent save — the next nav will pick it up).

@@ -21,7 +21,12 @@ import { useNavTransition } from "@/components/NavProgress";
 import { type ReviewResponse } from "@/lib/sm2";
 import { useSettings } from "@/contexts/SettingsContext";
 import { playCorrectSound, playIncorrectSound } from "@/lib/sounds";
-import { recordReview } from "@/lib/statsCache";
+import {
+  beginReviewWrite,
+  endReviewWrite,
+  recordReview,
+  recordReviewResult,
+} from "@/lib/statsCache";
 import { notifyPlanProgress } from "@/lib/planProgress";
 import { MoveNote } from "@/components/MoveNote";
 
@@ -390,20 +395,36 @@ export default function TrainingClient({
       } catch {}
       notifyPlanProgress();
 
+      beginReviewWrite();
       fetch("/api/repertoire-entries/review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entryId, response: rating, timeSpentMs }),
       })
         .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
           if (!res.ok) {
-            const data = await res.json().catch(() => ({}));
             setFeedback("Error: " + (data.error ?? "review failed"));
+            return;
+          }
+          // Keep the dashboard's "lines learned" and next-due time in step
+          // with this review, in the module cache (HomePanel is unmounted
+          // during training) and for a mounted HomePanel via the event.
+          if (data?.stats) {
+            const result = {
+              ...data.stats,
+              nextReviewDate: data.result?.nextReviewDate ?? null,
+            };
+            recordReviewResult(result);
+            window.dispatchEvent(
+              new CustomEvent("repertoire-review-saved", { detail: result }),
+            );
           }
         })
         .catch(() => {
           setFeedback("Error submitting review");
-        });
+        })
+        .finally(endReviewWrite);
     },
     [],
   );

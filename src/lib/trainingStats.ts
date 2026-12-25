@@ -27,6 +27,13 @@ export interface TrainingStats {
   accuracy: number;
   timeSpentMinutes: number;
   positionsReviewedToday: number;
+  /**
+   * When the next not-yet-due card becomes due (epoch ms), or null when
+   * none is scheduled. Lets the dashboard refresh itself at that moment,
+   * so a card failed a few minutes ago comes back into the due count
+   * without a reload.
+   */
+  nextDueAt: number | null;
 }
 
 function calculateStreakFromActivities(activities: { date: Date }[]): number {
@@ -62,17 +69,20 @@ function calculateStreakFromActivities(activities: { date: Date }[]): number {
 
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
-async function computeTrainingStats(userId: string): Promise<TrainingStats> {
+type CachedTrainingStats = Omit<TrainingStats, "dueCount" | "nextDueAt">;
+
+async function computeTrainingStats(
+  userId: string,
+): Promise<CachedTrainingStats> {
   const today = new Date();
   const todayUTC = new Date(
     Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()),
   );
-  const now = new Date();
   // Streak + today's counters only need the recent slice. All-time
   // accuracy is computed in SQL below — no need to scan every row.
   const since = new Date(Date.now() - NINETY_DAYS_MS);
 
-  const [leafCounts, dueCount, recentActivities, accuracyAgg] = await Promise.all([
+  const [leafCounts, recentActivities, accuracyAgg] = await Promise.all([
     // Count leaves per (color, phase). Uses the denormalized
     // RepertoireEntry.isLeaf column + the (repertoireId, isLeaf, phase)
     // composite index, so this is purely indexed aggregation — no
@@ -89,15 +99,6 @@ async function computeTrainingStats(userId: string): Promise<TrainingStats> {
         AND p."fullmoveNumber" > 1
       GROUP BY r.color, e.phase
     `,
-    // Due cards across both colors. Uses the (repertoireId,
-    // nextReviewDate) composite index introduced in perf_indexes.
-    prisma.repertoireEntry.count({
-      where: {
-        repertoire: { userId },
-        nextReviewDate: { lte: now },
-        position: { fullmoveNumber: { gt: 1 } },
-      },
-    }),
     prisma.dailyActivity.findMany({
       where: { userId, date: { gte: since } },
       orderBy: { date: "desc" },
@@ -143,7 +144,6 @@ async function computeTrainingStats(userId: string): Promise<TrainingStats> {
   const timeSpentMinutes = Math.round(totalTimeMsToday / 60000);
 
   return {
-    dueCount,
     colorStats,
     streak,
     accuracy,
@@ -156,17 +156,51 @@ async function computeTrainingStats(userId: string): Promise<TrainingStats> {
 // when `lastChanged` advances (entry or activity write), this argument
 // changes and unstable_cache treats it as a cache miss; otherwise the
 // previous result is returned. `revalidate: 300` is a safety net so
-// values eventually refresh even if no writes happen for a while
-// (covers the case where time alone makes a card become due).
+// values eventually refresh even if no writes happen for a while. The
+// due count is not part of the cached result (see getDueState).
 const cachedComputeTrainingStats = unstable_cache(
   async (userId: string, _lastChanged: number) => computeTrainingStats(userId),
-  ["training-stats-v1"],
+  ["training-stats-v2"],
   { revalidate: 300, tags: ["training-stats"] },
 );
 
-export async function getTrainingStats(userId: string): Promise<TrainingStats> {
-  const lastChanged = await getTrainingStatsLastChanged(userId);
-  return cachedComputeTrainingStats(userId, lastChanged);
+/**
+ * Due-card count and the time the next card becomes due. Not cached:
+ * both change with the clock alone (a card failed 23 minutes ago is due
+ * again now, with no write in between), and each is a single indexed
+ * query on (repertoireId, nextReviewDate).
+ */
+export async function getDueState(
+  userId: string,
+  now: Date = new Date(),
+): Promise<{ dueCount: number; nextDueAt: number | null }> {
+  const trainable = {
+    repertoire: { userId },
+    position: { fullmoveNumber: { gt: 1 } },
+  };
+  const [dueCount, next] = await Promise.all([
+    prisma.repertoireEntry.count({
+      where: { ...trainable, nextReviewDate: { lte: now } },
+    }),
+    prisma.repertoireEntry.findFirst({
+      where: { ...trainable, nextReviewDate: { gt: now } },
+      orderBy: { nextReviewDate: "asc" },
+      select: { nextReviewDate: true },
+    }),
+  ]);
+  return { dueCount, nextDueAt: next?.nextReviewDate.getTime() ?? null };
+}
+
+export async function getTrainingStats(
+  userId: string,
+  dueState?: { dueCount: number; nextDueAt: number | null },
+): Promise<TrainingStats> {
+  const [lastChanged, due] = await Promise.all([
+    getTrainingStatsLastChanged(userId),
+    dueState ?? getDueState(userId),
+  ]);
+  const cached = await cachedComputeTrainingStats(userId, lastChanged);
+  return { ...cached, ...due };
 }
 
 /**

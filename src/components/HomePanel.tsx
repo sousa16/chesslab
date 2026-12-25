@@ -13,6 +13,7 @@ import {
   BarChart3,
   Radar,
   CalendarCheck,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
@@ -21,9 +22,12 @@ import { useState, useEffect, useTransition, use, useRef } from "react";
 import { SettingsModal } from "@/components/SettingsModal";
 import { useNavTransition } from "@/components/NavProgress";
 import {
+  applyReviewResult,
   getCachedStats,
   setCachedStats,
   patchCachedStats,
+  whenReviewsSettle,
+  type ReviewStatsResult,
 } from "@/lib/statsCache";
 import type { TrainingStats as ServerTrainingStats } from "@/lib/trainingStats";
 
@@ -45,6 +49,7 @@ interface TrainingStats {
   accuracy: number;
   timeSpentMinutes: number;
   positionsReviewedToday?: number;
+  nextDueAt?: number | null;
 }
 
 interface HomePanelProps {
@@ -202,6 +207,11 @@ export function HomePanel({
     initialStats?.positionsReviewedToday ?? 0,
   );
   const [isLoading, setIsLoading] = useState(!initialStats);
+  // True while numbers from the client cache are on screen and a refresh
+  // from the server is in flight (e.g. right after a training session).
+  // The cached numbers are patched per review, but a refresh confirms
+  // them, so a small spinner says they may still change.
+  const [isRefreshing, setIsRefreshing] = useState(cachedInitial != null);
 
   // The streamed stats are server-fresh on first cold mount, so push
   // them into the module cache once. After that, fetchStats keeps the
@@ -291,19 +301,28 @@ export function HomePanel({
   // cache directly via `recordReview` in statsCache, so HomePanel sees
   // the right numbers when it re-mounts on return from /training even
   // though its own React event listener was torn down for the session.
+  //
+  // When the numbers came from the client cache instead (a return from
+  // /training or another page), they're shown at once and refreshed in
+  // the background: the cache only knows what this tab patched into it.
+  // The refresh waits for review writes still in flight, so it can't
+  // read the server's numbers from before the last review.
   useEffect(() => {
-    if (initialStats) {
+    if (initialStats && !cachedInitial) {
       setIsLoading(false);
       return;
     }
     let cancelled = false;
-    const doFetch = async () => {
-      await fetchStats();
-      if (!cancelled) setIsLoading(false);
-    };
-    doFetch();
+    const cancelWait = whenReviewsSettle(() => {
+      void fetchStats().finally(() => {
+        if (cancelled) return;
+        setIsLoading(false);
+        setIsRefreshing(false);
+      });
+    });
     return () => {
       cancelled = true;
+      cancelWait();
     };
     // We intentionally only react to the initial mount-time value of
     // initialStats; subsequent updates come through fetchStats / the
@@ -360,6 +379,39 @@ export function HomePanel({
         handler as EventListener,
       );
   }, []);
+
+  // A review saved while HomePanel is mounted (TrainingClient fires this
+  // once the review API answers): patch "lines learned" and the next due
+  // time in place.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const result = (e as CustomEvent<ReviewStatsResult>).detail;
+      if (!result) return;
+      setTrainingStats((prev) => {
+        if (!prev) return prev;
+        const next = applyReviewResult(prev, result);
+        patchCachedStats(next);
+        return next;
+      });
+    };
+    window.addEventListener("repertoire-review-saved", handler);
+    return () => window.removeEventListener("repertoire-review-saved", handler);
+  }, []);
+
+  // Refresh when the next scheduled card comes due, so a move failed a
+  // few minutes ago reappears in "moves to practice" without a reload.
+  // Only for the next 24 hours; anything later is picked up by the next
+  // visit or tab switch.
+  const nextDueAt = trainingStats?.nextDueAt ?? null;
+  useEffect(() => {
+    if (nextDueAt == null) return;
+    const wait = nextDueAt - Date.now();
+    if (wait > 24 * 60 * 60 * 1000) return;
+    const timer = setTimeout(() => {
+      void fetchStats();
+    }, Math.max(0, wait) + 1000);
+    return () => clearTimeout(timer);
+  }, [nextDueAt]);
 
   // Refetch when the tab becomes visible again (e.g. after returning from
   // practice). The `training-stats-updated` event already covers the hot
@@ -443,8 +495,16 @@ export function HomePanel({
               <p className="text-3xl lg:text-4xl font-bold text-foreground tracking-tight">
                 {pending ? dash : dueCount}
               </p>
-              <p className="text-sm lg:text-base text-muted-foreground mt-1">
+              <p className="text-sm lg:text-base text-muted-foreground mt-1 flex items-center gap-1.5">
                 moves to practice
+                {isRefreshing && !pending && (
+                  <Loader2
+                    size={14}
+                    className="animate-spin text-muted-foreground/70"
+                    aria-label="Updating"
+                    data-testid="stats-refreshing"
+                  />
+                )}
               </p>
             </div>
             <div className="text-right">
@@ -519,7 +579,10 @@ export function HomePanel({
 
                 {/* Percentage and arrow */}
                 <div className="flex flex-col items-end gap-0.5 lg:gap-1 flex-shrink-0 w-12 lg:w-14">
-                  <span className="text-xl lg:text-2xl font-bold text-foreground whitespace-nowrap">
+                  <span
+                    className={`text-xl lg:text-2xl font-bold text-foreground whitespace-nowrap transition-opacity ${
+                      isRefreshing ? "opacity-60" : ""
+                    }`}>
                     {pending ? dash : `${whitePercentage}%`}
                   </span>
                   <div className="flex items-center gap-1 text-[10px] lg:text-xs text-muted-foreground group-hover:text-primary transition-colors">
@@ -579,7 +642,10 @@ export function HomePanel({
 
                 {/* Percentage and arrow */}
                 <div className="flex flex-col items-end gap-0.5 lg:gap-1 flex-shrink-0 w-12 lg:w-14">
-                  <span className="text-xl lg:text-2xl font-bold text-foreground whitespace-nowrap">
+                  <span
+                    className={`text-xl lg:text-2xl font-bold text-foreground whitespace-nowrap transition-opacity ${
+                      isRefreshing ? "opacity-60" : ""
+                    }`}>
                     {pending ? dash : `${blackPercentage}%`}
                   </span>
                   <div className="flex items-center gap-1 text-[10px] lg:text-xs text-muted-foreground group-hover:text-primary transition-colors">

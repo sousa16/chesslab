@@ -46,7 +46,9 @@ const baseEntry = {
   phase: "learning",
   learningStepIndex: 0,
   lastReviewDate: null,
-  repertoire: { userId: "user-1" },
+  isLeaf: false,
+  position: { fullmoveNumber: 3 },
+  repertoire: { userId: "user-1", color: "White" },
 };
 
 describe("POST /api/repertoire-entries/review", () => {
@@ -110,5 +112,50 @@ describe("POST /api/repertoire-entries/review", () => {
     expect(json.result).toBeDefined();
     expect(mockPrisma.repertoireEntry.update).toHaveBeenCalled();
     expect(mockPrisma.dailyActivity.upsert).toHaveBeenCalled();
+  });
+
+  describe("stats in the response", () => {
+    const review = async (entry: object, response: string) => {
+      mockGetServerSession.mockResolvedValue({ user: { id: "user-1" } });
+      mockPrisma.repertoireEntry.findUnique.mockResolvedValue({
+        ...baseEntry,
+        id: "entry-1",
+        ...entry,
+      } as any);
+      const res = await postReview({ entryId: "entry-1", response });
+      return (await res.json()).stats;
+    };
+
+    it("counts +1 learned line when a leaf card reaches the exponential phase", async () => {
+      expect(await review({ isLeaf: true }, "easy")).toEqual({
+        color: "white",
+        masteredDelta: 1,
+      });
+    });
+
+    it("counts -1 when a learned leaf card is forgotten", async () => {
+      const stats = await review(
+        {
+          isLeaf: true,
+          phase: "exponential",
+          interval: 10,
+          repetitions: 3,
+          repertoire: { userId: "user-1", color: "Black" },
+        },
+        "forgot",
+      );
+      expect(stats).toEqual({ color: "black", masteredDelta: -1 });
+    });
+
+    it("counts 0 for a card that isn't the end of a line", async () => {
+      expect((await review({ isLeaf: false }, "easy")).masteredDelta).toBe(0);
+    });
+
+    it("counts 0 for a first-move card, which the dashboard doesn't count", async () => {
+      expect(
+        (await review({ isLeaf: true, position: { fullmoveNumber: 1 } }, "easy"))
+          .masteredDelta,
+      ).toBe(0);
+    });
   });
 });

@@ -85,9 +85,12 @@ export async function POST(request: NextRequest) {
         phase: true,
         learningStepIndex: true,
         lastReviewDate: true,
+        isLeaf: true,
+        position: { select: { fullmoveNumber: true } },
         repertoire: {
           select: {
             userId: true,
+            color: true,
           },
         },
       },
@@ -136,12 +139,29 @@ export async function POST(request: NextRequest) {
       recordDailyActivity(entry.repertoire.userId, isCorrect, timeSpentMs),
     ]);
 
+    // How this review moved the dashboard's "lines learned" numbers: a
+    // line is learned when its leaf card is in the exponential phase (see
+    // computeTrainingStats). +1 when the leaf just got there, -1 when a
+    // forgotten leaf dropped back to relearning, 0 otherwise. The client
+    // patches its cached dashboard stats with this, so /home is right the
+    // moment the user returns, before its own refresh lands.
+    const countsAsLine = entry.isLeaf && entry.position.fullmoveNumber > 1;
+    const wasMastered = entry.phase === "exponential";
+    const isMastered = result.newCardState.phase === "exponential";
+    const masteredDelta = countsAsLine
+      ? Number(isMastered) - Number(wasMastered)
+      : 0;
+
     return NextResponse.json({
       success: true,
       result: {
         message: result.message,
         intervalDays: result.intervalDays,
         nextReviewDate: result.nextReviewDate,
+      },
+      stats: {
+        color: entry.repertoire.color === "White" ? "white" : "black",
+        masteredDelta,
       },
     });
   } catch (error) {

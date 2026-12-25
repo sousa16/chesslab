@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import {
+  getDueState,
   getTrainingStats,
   getTrainingStatsLastChanged,
 } from "@/lib/trainingStats";
@@ -29,12 +30,17 @@ export async function GET(request: NextRequest) {
 
     const userId = session.user.id;
 
-    // Cheap probe: when did anything for this user last change? Combined
-    // with a 5-minute time bucket so time-based transitions ("entry just
-    // became due") still surface for idle users.
-    const lastChanged = await getTrainingStatsLastChanged(userId);
+    // Cheap probes: when did anything for this user last change, and how
+    // many cards are due right now? The due count is in the etag because
+    // it changes with the clock alone (a failed card comes due again with
+    // no write). The 5-minute bucket covers the remaining time-based
+    // fields (streak and today's counters roll over at midnight).
+    const [lastChanged, dueState] = await Promise.all([
+      getTrainingStatsLastChanged(userId),
+      getDueState(userId),
+    ]);
     const timeBucket = Math.floor(Date.now() / (5 * 60 * 1000));
-    const etag = `W/"${lastChanged}-${timeBucket}"`;
+    const etag = `W/"${lastChanged}-${dueState.dueCount}-${dueState.nextDueAt ?? 0}-${timeBucket}"`;
 
     if (request.headers.get("if-none-match") === etag) {
       return new NextResponse(null, {
@@ -43,7 +49,7 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const stats = await getTrainingStats(userId);
+    const stats = await getTrainingStats(userId, dueState);
 
     return NextResponse.json(stats, {
       headers: { etag, "Cache-Control": CACHE_HEADER },

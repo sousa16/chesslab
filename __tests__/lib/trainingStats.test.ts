@@ -123,6 +123,30 @@ describe("getTrainingStats", () => {
       accuracy: 0,
       timeSpentMinutes: 0,
       positionsReviewedToday: 0,
+      nextDueAt: null,
     });
+  });
+
+  it("reports when the next not-yet-due card comes due", async () => {
+    const soon = new Date(Date.now() + 23 * 60 * 1000);
+    mockPrisma.$queryRaw.mockResolvedValue([]);
+    mockPrisma.repertoireEntry.count.mockResolvedValue(2);
+    // findFirst serves both the lastChanged probe (updatedAt) and the
+    // next-due lookup (nextReviewDate); answer each by what it selects.
+    mockPrisma.repertoireEntry.findFirst.mockImplementation(((args: {
+      select: Record<string, boolean>;
+    }) =>
+      Promise.resolve(
+        args.select.nextReviewDate ? { nextReviewDate: soon } : null,
+      )) as any);
+    mockPrisma.dailyActivity.findMany.mockResolvedValue([]);
+    mockPrisma.dailyActivity.aggregate.mockResolvedValue({
+      _sum: { correctCount: null, incorrectCount: null },
+    } as any);
+
+    const stats = await getTrainingStats("user-1");
+
+    expect(stats.dueCount).toBe(2);
+    expect(stats.nextDueAt).toBe(soon.getTime());
   });
 });

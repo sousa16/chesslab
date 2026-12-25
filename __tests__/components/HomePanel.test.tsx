@@ -8,7 +8,7 @@
  */
 
 import React from "react";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import { HomePanel } from "@/components/HomePanel";
 import { ToastProvider } from "@/components/ui/toast";
 import { SettingsProvider } from "@/contexts/SettingsContext";
@@ -30,11 +30,17 @@ jest.mock("next-auth/react", () => ({
   })),
 }));
 
-jest.mock("@/lib/statsCache", () => ({
-  getCachedStats: jest.fn(() => null),
-  setCachedStats: jest.fn(),
-  patchCachedStats: jest.fn(),
-}));
+jest.mock("@/lib/statsCache", () => {
+  const actual = jest.requireActual("@/lib/statsCache");
+  return {
+    getCachedStats: jest.fn(() => null),
+    setCachedStats: jest.fn(),
+    patchCachedStats: jest.fn(),
+    applyReviewResult: actual.applyReviewResult,
+    whenReviewsSettle: actual.whenReviewsSettle,
+  };
+});
+import { getCachedStats } from "@/lib/statsCache";
 
 // Mock fetch
 global.fetch = jest.fn();
@@ -298,5 +304,71 @@ describe("HomePanel Component", () => {
       // Modal should open (checking for the dialog title)
       expect(screen.getByText("Settings")).toBeInTheDocument();
     }
+  });
+
+  describe("returning with cached numbers (e.g. after training)", () => {
+    const cached = {
+      ...mockTrainingStats,
+      dueCount: 9,
+      colorStats: {
+        white: { mastered: 5, total: 25 },
+        black: { mastered: 10, total: 17 },
+      },
+    };
+
+    it("shows the cached numbers at once, then refreshes them from the server", async () => {
+      (getCachedStats as jest.Mock).mockReturnValueOnce(cached);
+      let resolveFetch: (v: unknown) => void = () => {};
+      (global.fetch as jest.Mock).mockImplementation(
+        () => new Promise((resolve) => (resolveFetch = resolve)),
+      );
+
+      renderWithProviders(
+        <HomePanel
+          onSelectRepertoire={mockOnSelectRepertoire}
+          onStartPractice={mockOnStartPractice}
+        />,
+      );
+
+      expect(screen.getByText("9")).toBeInTheDocument();
+      expect(screen.getByText("20%")).toBeInTheDocument();
+      expect(screen.getByTestId("stats-refreshing")).toBeInTheDocument();
+      expect(global.fetch).toHaveBeenCalledWith(
+        "/api/training-stats",
+        expect.anything(),
+      );
+
+      resolveFetch({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => mockTrainingStats,
+      });
+
+      await waitFor(() => expect(screen.getByText("15")).toBeInTheDocument());
+      expect(screen.getByText("80%")).toBeInTheDocument();
+      expect(screen.queryByTestId("stats-refreshing")).not.toBeInTheDocument();
+    });
+
+    it("updates the percentage when a review saved while it is open made a line learned", async () => {
+      renderWithProviders(
+        <HomePanel
+          onSelectRepertoire={mockOnSelectRepertoire}
+          onStartPractice={mockOnStartPractice}
+        />,
+      );
+      await waitFor(() => expect(screen.getByText("80%")).toBeInTheDocument());
+
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent("repertoire-review-saved", {
+            detail: { color: "white", masteredDelta: 1 },
+          }),
+        );
+      });
+
+      // 21 of 25 lines learned.
+      expect(screen.getByText("84%")).toBeInTheDocument();
+    });
   });
 });

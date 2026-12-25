@@ -1122,9 +1122,10 @@ function MotifProgressPanel({
             100,
             Math.round((m.attempts / UNLOCK_ATTEMPTS) * 100),
           );
+          // Floor, not round: 79.6% must not read as the 80% it needs.
           const accPct =
             m.attempts >= 3 && m.ewmaSuccess !== null
-              ? Math.round(m.ewmaSuccess * 100)
+              ? Math.floor(m.ewmaSuccess * 100)
               : null;
           return (
             <li key={m.motif} className="space-y-1">

@@ -14,7 +14,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import { isCanonicalMotif } from "@/lib/motifs";
+import { isCanonicalMotif, themesForMotif } from "@/lib/motifs";
 
 export async function pickDrillPuzzles(opts: {
   userId: string;
@@ -42,10 +42,11 @@ export async function pickDrillPuzzles(opts: {
   // Raw SQL for the same reason /api/puzzles/next uses it: ABS-sort
   // against the rating btree, optionally filtered by theme (GIN).
   if (motif !== "mixed") {
+    const themes = isCanonicalMotif(motif) ? themesForMotif(motif) : [motif];
     const rows = await prisma.$queryRaw<Array<{ id: string }>>`
       SELECT p.id
       FROM "Puzzle" p
-      WHERE p.themes && ARRAY[${motif}]::text[]
+      WHERE p.themes && ${themes}::text[]
         AND p."ownerId" IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM "PuzzleReview" r

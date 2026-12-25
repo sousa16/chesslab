@@ -30,7 +30,12 @@ import { Prisma } from "@prisma/client";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PUZZLE_CATEGORIES } from "@/lib/puzzleCategories";
-import { CANONICAL_MOTIFS, isCanonicalMotif } from "@/lib/motifs";
+import {
+  CANONICAL_MOTIFS,
+  isCanonicalMotif,
+  themesForMotif,
+  type CanonicalMotif,
+} from "@/lib/motifs";
 
 /** Max distance between a motif's puzzle level and the overall level. */
 const MOTIF_SPREAD = 150;
@@ -141,7 +146,7 @@ export async function GET(request: NextRequest) {
 
     for (const cand of candidates) {
       const themeFilter = cand.focusMotif
-        ? Prisma.sql`AND p.themes && ARRAY[${cand.focusMotif}]::text[]`
+        ? Prisma.sql`AND p.themes && ${themesForMotif(cand.focusMotif as CanonicalMotif)}::text[]`
         : Prisma.empty;
 
       const rows = await prisma.$queryRaw<Array<PuzzleRow>>`

@@ -55,7 +55,13 @@ import {
 } from "@/lib/motifs";
 import type { ReviewResponse } from "@/lib/sm2";
 import { parsePuzzleMoves } from "@/lib/puzzleMoves";
-import { MAX_RATING, MIN_RATING, clampRating } from "@/lib/adaptiveRating";
+import {
+  MAX_RATING,
+  MIN_RATING,
+  UNLOCK_ATTEMPTS,
+  UNLOCK_SUCCESS,
+  clampRating,
+} from "@/lib/adaptiveRating";
 import { recordReview } from "@/lib/statsCache";
 import { notifyPlanProgress } from "@/lib/planProgress";
 import type { AnalysisResponse } from "@/app/api/analysis/route";
@@ -123,7 +129,7 @@ interface MotifProgressResponse {
   motifs: MotifProgress[];
 }
 
-const UNLOCK_ATTEMPTS = 20;
+const UNLOCK_SUCCESS_PCT = Math.round(UNLOCK_SUCCESS * 100);
 // Tiny pause after onSolved fires so the green-flash in PuzzleBoard has a
 // moment to land before the next puzzle slides in. Kept short — the
 // next-puzzle load IS the success signal; lingering on a "solved" state
@@ -1106,6 +1112,10 @@ function MotifProgressPanel({
           {unlocked.length}/{motifProgress.length} unlocked
         </span>
       </div>
+      <p className="text-[11px] text-muted-foreground leading-snug -mt-1.5 mb-3">
+        A motif unlocks after {UNLOCK_ATTEMPTS} new puzzles once your recent
+        success on it is {UNLOCK_SUCCESS_PCT}% or more.
+      </p>
       <ul className="space-y-2">
         {ordered.map((m) => {
           const pct = Math.min(
@@ -1133,7 +1143,9 @@ function MotifProgressPanel({
                     ? accPct !== null
                       ? `${accPct}%`
                       : "unlocked"
-                    : `${Math.min(m.attempts, UNLOCK_ATTEMPTS)}/${UNLOCK_ATTEMPTS}`}
+                    : m.attempts >= UNLOCK_ATTEMPTS && accPct !== null
+                      ? `${UNLOCK_ATTEMPTS}/${UNLOCK_ATTEMPTS} · ${accPct}% (needs ${UNLOCK_SUCCESS_PCT}%)`
+                      : `${Math.min(m.attempts, UNLOCK_ATTEMPTS)}/${UNLOCK_ATTEMPTS}`}
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">

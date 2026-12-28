@@ -166,6 +166,48 @@ describe("PuzzleBoard", () => {
     expect(board()).toBe(initial);
   });
 
+  describe("play mode", () => {
+    it("ignores illegal moves and counts only legal wrong moves", () => {
+      const onIncorrect = jest.fn();
+      const onCorrect = jest.fn();
+      renderWithProviders(
+        <PuzzleBoard
+          initialFen={FEN_START}
+          moves={["e2e4", "e7e5", "g1f3"]} // setup 1.e4; black must play ...e5
+          revealSolution={false}
+          orientation="black"
+          playMode
+          onIncorrect={onIncorrect}
+          onCorrect={onCorrect}
+        />,
+      );
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      const drop = (from: string, to: string) => {
+        let result: boolean | undefined;
+        act(() => {
+          result = lastBoardOptions().onPieceDrop?.({
+            sourceSquare: from,
+            targetSquare: to,
+          });
+        });
+        return result;
+      };
+
+      // A pawn can't jump three squares: not an attempt at all.
+      expect(drop("e7", "e4")).toBe(false);
+      expect(onIncorrect).not.toHaveBeenCalled();
+
+      // Legal but not the solution: counts as wrong.
+      expect(drop("d7", "d5")).toBe(false);
+      expect(onIncorrect).toHaveBeenCalledTimes(1);
+
+      expect(drop("e7", "e5")).toBe(true);
+      expect(onCorrect).toHaveBeenCalledWith(0);
+    });
+  });
+
   describe("analysis mode", () => {
     // Setup move = e2e4, then a 2-ply "solution" (e7e5, g1f3). Tests
     // assert the board state at each base / branch position.

@@ -34,13 +34,14 @@ import { MAX_MOVE_NOTE_LENGTH, findEntryByMoves, readMoveNote } from "@/lib/repe
 import { convertSanToUci, ensureUserRepertoires, saveRepertoireLine } from "@/lib/repertoire";
 import { recomputeRepertoireLeaves } from "@/lib/repertoireLeaves";
 import { runGapAnalysis, type GapFilters } from "@/lib/gapAnalysis";
+import { clearDuePuzzles, getDuePuzzleSummary } from "@/lib/puzzleQueue";
 
 export const MCP_INSTRUCTIONS = [
   "chesslab is the user's chess training app: a weekly training planner, an opening repertoire",
   "trained with spaced repetition, and tactics drills.",
   "Dates are YYYY-MM-DD calendar days and weeks start on Monday; pass the user's local date.",
   "Plan categories: " + PLAN_CATEGORIES.join(", ") + ".",
-  "Never delete repertoire lines or plan items, or reset repertoire progress, without the user's",
+  "Never delete repertoire lines or plan items, reset repertoire progress or clear due puzzles, without the user's",
   "explicit approval in the conversation: list what you would change and wait for their yes first.",
   "The same goes for move notes: show the user the exact text and write only what they approve.",
 ].join(" ");
@@ -515,4 +516,39 @@ const repertoireTools: ToolDefinition[] = [
   },
 ];
 
-export const MCP_TOOLS: ToolDefinition[] = [...plannerTools, ...repertoireTools];
+const puzzleTools: ToolDefinition[] = [
+  {
+    name: "get_due_puzzles",
+    title: "Due tactics puzzles by rating",
+    description:
+      "How many tactics puzzles are due for review now, by 200-point rating band. With `below_rating`, also how many of those are rated below it and the easiest few, which is what clear_due_puzzles would remove. Counts only catalog tactics puzzles, not the user's own imported sets.",
+    inputSchema: {
+      type: "object",
+      properties: { below_rating: { type: "integer", minimum: 400, maximum: 3500 } },
+    },
+    annotations: { readOnlyHint: true },
+    handler: async (args, { userId }) => {
+      const below = args.below_rating === undefined ? undefined : intArg(args, "below_rating", 0, 400, 3500);
+      return getDuePuzzleSummary(userId, below);
+    },
+  },
+  {
+    name: "clear_due_puzzles",
+    title: "Clear easy due tactics puzzles",
+    description:
+      "Remove the due tactics puzzles rated below `below_rating` from the user's review queue. Their review history for those puzzles is deleted and can't be restored; puzzles not due yet, puzzles at or above the rating, and the user's own imported sets are kept. Check the count with get_due_puzzles first, and only call this after the user explicitly approved clearing below this exact rating.",
+    inputSchema: {
+      type: "object",
+      properties: { below_rating: { type: "integer", minimum: 400, maximum: 3500 } },
+      required: ["below_rating"],
+    },
+    annotations: { destructiveHint: true, idempotentHint: true },
+    handler: async (args, { userId }) => {
+      if (args.below_rating === undefined) throw new ToolError("below_rating is required");
+      const below = intArg(args, "below_rating", 0, 400, 3500);
+      return { cleared: await clearDuePuzzles(userId, below), belowRating: below };
+    },
+  },
+];
+
+export const MCP_TOOLS: ToolDefinition[] = [...plannerTools, ...repertoireTools, ...puzzleTools];

@@ -66,6 +66,10 @@ const SOLUTION_STEP_MS = 600;
 // Delay between user's correct move and the opponent's auto-reply so the
 // user can perceive their own move before the position shifts.
 const OPPONENT_REPLY_MS = 350;
+// Delay before the opponent's reply after a correct move: react-chessboard's
+// 300 ms slide of the user's piece, then a short pause, so the reply never
+// starts while the user's move is still landing.
+const REPLY_DELAY_MS = 550;
 // Duration of the red flash when the user plays a wrong move.
 const WRONG_FLASH_MS = 450;
 // Duration of the green flash on a correct user move. Shorter than the
@@ -118,6 +122,13 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
     // Play-mode state: which user move we're waiting for. 0 = first user move
     // (the answer to moves[1]). userMoveIndex(stepIndex) → 1 + 2*stepIndex.
     const [playStep, setPlayStep] = useState(0);
+    // True for REPLY_DELAY_MS after a correct move that the opponent
+    // answers: the board shows the user's move on its own first, then the
+    // reply. Jumping straight to the reply animated both moves at once, and
+    // on a recapture the user's capture never showed: the piece taken and
+    // the user's piece just vanished while the opponent's piece slid in.
+    const [replyPending, setReplyPending] = useState(false);
+    const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     // Wrong-flash + correct-flash drive the red/green ring overlays. Two
     // separate booleans rather than a tri-state so they can briefly overlap
     // with state transitions without coupling animations.
@@ -183,7 +194,10 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
     const totalOpponentReplies = moves.length - 1 - totalUserMoves;
     const playFen = (() => {
       if (!playMode || playStep === 0) return puzzleFen;
-      const opponentRepliesPlayed = Math.min(playStep, totalOpponentReplies);
+      const opponentRepliesPlayed = Math.max(
+        0,
+        Math.min(playStep, totalOpponentReplies) - (replyPending ? 1 : 0),
+      );
       const fenIdx = playStep + opponentRepliesPlayed - 1;
       return (
         solutionFens[Math.min(fenIdx, solutionFens.length - 1)] ?? puzzleFen
@@ -213,6 +227,8 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
     // useState seed → fresh solutionFens → reset cursor).
     useEffect(() => {
       setPlayStep(0);
+      if (replyTimer.current) clearTimeout(replyTimer.current);
+      setReplyPending(false);
       setCurrentIndex(-1);
       setRevealingFromPlay(false);
       setWrongFlash(false);
@@ -220,6 +236,13 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
       setPendingPromotion(null);
       setPendingAnalysisPromotion(null);
     }, [puzzleFen]);
+
+    useEffect(
+      () => () => {
+        if (replyTimer.current) clearTimeout(replyTimer.current);
+      },
+      [],
+    );
 
     // Toggle analysis on/off; preserve the position currently on screen.
     const prevAnalysisMode = useRef(false);
@@ -318,6 +341,8 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
           // the parent can await playback before advancing.
           revealRemaining: () => {
             return new Promise<void>((resolve) => {
+              if (replyTimer.current) clearTimeout(replyTimer.current);
+              setReplyPending(false);
               setRevealingFromPlay(true);
               // Where we are in the canonical solution FEN list right now.
               // In play mode the parent should call this only while in play
@@ -372,7 +397,7 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
      */
     const tryUserMove = useCallback(
       (from: string, to: string, promotion?: "q" | "r" | "b" | "n"): boolean => {
-        if (!playMode || revealingFromPlay || playStep >= totalUserMoves) {
+        if (!playMode || revealingFromPlay || replyPending || playStep >= totalUserMoves) {
           return false;
         }
         const expectedUserUciIndex = 1 + 2 * playStep;
@@ -417,6 +442,13 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
         // FEN update because the ring sits on the wrapper, not the squares.
         setCorrectFlash(true);
         setPlayStep(nextStep);
+        // The opponent answers this move: hold the reply back so the user's
+        // move animates on its own first.
+        if (playStep < totalOpponentReplies) {
+          if (replyTimer.current) clearTimeout(replyTimer.current);
+          setReplyPending(true);
+          replyTimer.current = setTimeout(() => setReplyPending(false), REPLY_DELAY_MS);
+        }
         if (nextStep >= totalUserMoves) {
           setTimeout(() => onSolved?.(), OPPONENT_REPLY_MS);
         }
@@ -426,6 +458,8 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
         playMode,
         revealingFromPlay,
         playStep,
+        replyPending,
+        totalOpponentReplies,
         totalUserMoves,
         moves,
         playFen,
@@ -569,7 +603,7 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
         : analysis.branchIndex >= 0
           ? analysis.branch[analysis.branchIndex]
           : baseFen(analysis.baseIndex)
-      : playMode && !revealingFromPlay && !pendingPromotion && playStep < totalUserMoves
+      : playMode && !revealingFromPlay && !pendingPromotion && !replyPending && playStep < totalUserMoves
         ? playFen
         : null;
 
@@ -642,7 +676,7 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
     // be ambiguous with the deferred move.
     const allowDragging =
       (Boolean(analysis) && !pendingAnalysisPromotion) ||
-      Boolean(playMode && !revealingFromPlay && !pendingPromotion);
+      Boolean(playMode && !revealingFromPlay && !pendingPromotion && !replyPending);
 
     // Ring color: red while wrong-flashing, green while correct-flashing,
     // neutral otherwise. Both flashes auto-clear after a short window so

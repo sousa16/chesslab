@@ -8,6 +8,7 @@ import { resetRepertoireProgress } from "@/lib/repertoireReset";
 import { findEntryByMoves } from "@/lib/repertoireNotes";
 import { saveRepertoireLine } from "@/lib/repertoire";
 import { runGapAnalysis } from "@/lib/gapAnalysis";
+import { clearDuePuzzles, getDuePuzzleSummary } from "@/lib/puzzleQueue";
 
 jest.mock("next/server", () => ({ ...jest.requireActual("next/server"), after: jest.fn() }));
 jest.mock("@/lib/apiKeys", () => ({
@@ -39,6 +40,7 @@ jest.mock("@/lib/repertoire", () => ({
   convertSanToUci: jest.requireActual("@/lib/chessMoves").convertSanToUci,
 }));
 jest.mock("@/lib/gapAnalysis", () => ({ runGapAnalysis: jest.fn() }));
+jest.mock("@/lib/puzzleQueue", () => ({ getDuePuzzleSummary: jest.fn(), clearDuePuzzles: jest.fn() }));
 
 const mockAuth = authenticateApiKey as jest.Mock;
 const mp = prisma as unknown as Record<string, Record<string, jest.Mock>>;
@@ -86,11 +88,14 @@ it("lists the planner and repertoire tools, marking destructive ones", async () 
   const body = await (await POST(rpc("tools/list"))).json();
   const byName = Object.fromEntries(body.result.tools.map((t: any) => [t.name, t]));
   expect(Object.keys(byName).sort()).toEqual([
-    "add_plan_items", "add_repertoire_line", "copy_week", "delete_plan_items", "delete_repertoire_line",
-    "find_repertoire_gaps", "get_repertoire", "get_week_plan", "reset_repertoire_progress", "review_weeks",
+    "add_plan_items", "add_repertoire_line", "clear_due_puzzles", "copy_week", "delete_plan_items",
+    "delete_repertoire_line", "find_repertoire_gaps", "get_due_puzzles", "get_repertoire", "get_week_plan",
+    "reset_repertoire_progress", "review_weeks",
     "set_move_notes", "set_week_note", "update_plan_item",
   ]);
   expect(byName.reset_repertoire_progress.annotations.destructiveHint).toBe(true);
+  expect(byName.clear_due_puzzles.annotations.destructiveHint).toBe(true);
+  expect(byName.get_due_puzzles.annotations.readOnlyHint).toBe(true);
   expect(byName.delete_repertoire_line.annotations).toEqual({ destructiveHint: true });
   expect(byName.get_repertoire.annotations).toEqual({ readOnlyHint: true });
 });
@@ -204,4 +209,15 @@ it("finds gaps against the key owner's repertoire", async () => {
     whatFollowed: [{ moves: "5...Qxd4 6.Nxf6+", count: 2 }],
     sampleGames: ["https://chess.com/game/1"],
   });
+});
+
+it("summarises and clears the key owner's due puzzles below a rating", async () => {
+  (getDuePuzzleSummary as jest.Mock).mockResolvedValue({ dueTotal: 3, byRating: [] });
+  (clearDuePuzzles as jest.Mock).mockResolvedValue(12);
+  expect((await callTool("get_due_puzzles", { below_rating: 1800 })).structuredContent).toEqual({ dueTotal: 3, byRating: [] });
+  expect(getDuePuzzleSummary).toHaveBeenCalledWith("user-1", 1800);
+  expect((await callTool("clear_due_puzzles", { below_rating: 1800 })).structuredContent).toEqual({ cleared: 12, belowRating: 1800 });
+  expect(clearDuePuzzles).toHaveBeenCalledWith("user-1", 1800);
+  expect((await callTool("clear_due_puzzles", {})).isError).toBe(true);
+  expect((await callTool("clear_due_puzzles", { below_rating: 100 })).isError).toBe(true);
 });

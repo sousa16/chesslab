@@ -586,18 +586,20 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
     const selectedSquare =
       selection && movableFen && selection.fen === movableFen ? selection.square : null;
 
-    // Legal destinations of the selected piece, for the move dots and to
-    // tell a move attempt from a stray tap.
-    const selectedTargets: string[] = (() => {
+    // Legal moves of the selected piece, for the move hints and to tell a
+    // move attempt from a stray tap. Captures are kept apart so they get a
+    // ring instead of a dot hidden under the captured piece.
+    const selectedMoves: { to: string; capture: boolean }[] = (() => {
       if (!selectedSquare || !movableFen) return [];
       try {
         return new Chess(movableFen)
           .moves({ square: selectedSquare as never, verbose: true })
-          .map((m) => m.to);
+          .map((m) => ({ to: m.to, capture: !!m.captured }));
       } catch {
         return [];
       }
     })();
+    const selectedTargets = selectedMoves.map((m) => m.to);
 
     const handleSquareTap = (square: string) => {
       if (!movableFen) return;
@@ -631,11 +633,12 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
       ? {
           [selectedSquare]: { backgroundColor: "rgba(255, 200, 0, 0.45)" },
           ...Object.fromEntries(
-            selectedTargets.map((sq) => [
-              sq,
+            selectedMoves.map(({ to, capture }) => [
+              to,
               {
-                background:
-                  "radial-gradient(circle, rgba(20, 20, 20, 0.35) 22%, transparent 24%)",
+                background: capture
+                  ? "radial-gradient(circle, transparent 58%, rgba(20, 20, 20, 0.35) 60%, rgba(20, 20, 20, 0.35) 72%, transparent 74%)"
+                  : "radial-gradient(circle, rgba(20, 20, 20, 0.35) 22%, transparent 24%)",
               },
             ]),
           ),

@@ -208,6 +208,44 @@ describe("PuzzleBoard", () => {
     });
   });
 
+  describe("opponent reply", () => {
+    it("shows the user's move on its own before the opponent answers", () => {
+      renderWithProviders(
+        <PuzzleBoard
+          initialFen={FEN_START}
+          // setup 1.e4; black plays ...e5, white answers Nf3, black ...Nc6
+          moves={["e2e4", "e7e5", "g1f3", "b8c6"]}
+          revealSolution={false}
+          orientation="black"
+          playMode
+        />,
+      );
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      const position = () =>
+        screen.getByTestId("chessboard").getAttribute("data-position") ?? "";
+      act(() => {
+        lastBoardOptions().onPieceDrop?.({ sourceSquare: "e7", targetSquare: "e5" });
+      });
+      // Only ...e5 is on the board: the knight is still on g1, White to move.
+      expect(position()).toBe(
+        "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      );
+      // No moves while the reply is on its way.
+      act(() => {
+        lastBoardOptions().onPieceDrop?.({ sourceSquare: "b8", targetSquare: "c6" });
+      });
+      expect(position()).toContain(" w ");
+      act(() => {
+        jest.advanceTimersByTime(600);
+      });
+      expect(position()).toBe(
+        "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+      );
+    });
+  });
+
   describe("analysis mode", () => {
     // Setup move = e2e4, then a 2-ply "solution" (e7e5, g1f3). Tests
     // assert the board state at each base / branch position.

@@ -132,7 +132,14 @@ export default function ExplorerClient({ repertoires }: ExplorerClientProps) {
       const expectedSans = expectedUcis.map((uci) =>
         uciToSanFromFen(beforeFen, uci),
       );
-      const move = g.move(san);
+      // chess.js throws on an illegal move; stop at the first one rather
+      // than crash the page.
+      let move: ReturnType<Chess["move"]> | null = null;
+      try {
+        move = g.move(san);
+      } catch {
+        move = null;
+      }
       if (!move) break;
       result.push({
         ply: i + 1,
@@ -156,7 +163,11 @@ export default function ExplorerClient({ repertoires }: ExplorerClientProps) {
     const g = new Chess();
     const limit = Math.min(moves.length, Math.max(0, displayedIndex + 1));
     for (let i = 0; i < limit; i++) {
-      if (!g.move(moves[i])) break;
+      try {
+        if (!g.move(moves[i])) break;
+      } catch {
+        break;
+      }
     }
     return g.fen();
   }, [moves, displayedIndex]);
@@ -424,9 +435,8 @@ export default function ExplorerClient({ repertoires }: ExplorerClientProps) {
               nav controls only show once there's at least one ply to
               scrub through; the rotate button is always present so the
               user can flip the board from the starting position too.
-              Playing a move while looking at a past position is blocked
-              by Board itself; the user must come back to the latest ply
-              first (or use the × on a move row to truncate from there). */}
+              Playing a move while looking at a past position starts a new
+              branch from there: Board drops the moves after it. */}
           <div className="flex items-center justify-center gap-2 flex-shrink-0">
             {moves.length > 0 && (
               <BoardControls

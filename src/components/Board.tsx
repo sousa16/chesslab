@@ -309,12 +309,20 @@ export const Board = forwardRef<BoardHandle, BoardProps>(
             promotion,
           });
           if (!move) return false;
-          const newMoves = [...moves, move.san];
+          // A move played while viewing an earlier position starts a new
+          // branch from there: drop the moves after it. Appending instead
+          // left a list that doesn't replay (e.g. 1.e4 e5 2.Nf3 Nc6 then,
+          // from after 1.e4, ...Nc6 again), which crashed the Explorer.
+          const keep = currentMoveIndex + 1;
+          const newMoves = [...moves.slice(0, keep), move.san];
           const newUciMoves = [
-            ...uciMoves,
+            ...uciMoves.slice(0, keep),
             `${move.from}${move.to}${move.promotion ? move.promotion : ""}`,
           ];
-          const newHistory = [...moveHistory, gameRef.current.fen()];
+          const newHistory = [
+            ...moveHistory.slice(0, keep),
+            gameRef.current.fen(),
+          ];
           setMoves(newMoves);
           setUciMoves(newUciMoves);
           setMoveHistory(newHistory);

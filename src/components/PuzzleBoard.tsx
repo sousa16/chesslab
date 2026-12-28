@@ -386,6 +386,17 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
             ? (expectedUci.slice(4, 5) as "q" | "r" | "b" | "n")
             : undefined;
 
+        // Illegal moves aren't attempts: the piece just snaps back, with no
+        // wrong flash and nothing counted against the puzzle. Only a legal
+        // move that isn't the solution is wrong.
+        let legal = false;
+        try {
+          legal = !!new Chess(playFen).move({ from, to, promotion: promotion ?? "q" });
+        } catch {
+          legal = false;
+        }
+        if (!legal) return false;
+
         // For non-promotion moves: expectedPromo is undefined; promotion arg
         // ignored. For promotion moves: both must agree, otherwise the user
         // queen-promoted when the solution wanted a knight underpromotion
@@ -395,27 +406,6 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
           ? promotion === expectedPromo
           : !promotion;
         if (!fromToMatches || !promoMatches) {
-          setWrongFlash(true);
-          onIncorrect?.(playStep);
-          return false;
-        }
-
-        // Defensive legality check — if the user fed in a legal-but-not-
-        // applicable move (chess.js will reject), still treat as wrong
-        // rather than crash the board.
-        try {
-          const g = new Chess(playFen);
-          const applied = g.move({
-            from,
-            to,
-            promotion: promotion ?? "q",
-          });
-          if (!applied) {
-            setWrongFlash(true);
-            onIncorrect?.(playStep);
-            return false;
-          }
-        } catch {
           setWrongFlash(true);
           onIncorrect?.(playStep);
           return false;

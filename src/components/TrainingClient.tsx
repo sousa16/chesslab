@@ -665,12 +665,17 @@ export default function TrainingClient({
           <Logo size="xl" clickable={true} onLogoClick={handleBack} />
         </div>
 
-        {/* Board column. The board must not move when the answer, rating
-            buttons or a move note appear below it: on desktop an empty
-            spacer above and the controls area below share the free space
-            equally (both flex-1), so the board stays centred whatever the
-            controls area holds. On mobile the board is top-aligned. */}
-        <div className="w-full max-w-xl flex-1 flex flex-col items-center gap-2 lg:gap-3 min-h-0 justify-start pt-4 lg:pt-0">
+        {/* Board column. Everything must fit on screen with no scrolling,
+            and the board must not move when the answer, rating buttons or
+            a move note appear below it:
+            - the board's box starts as wide as the column and shrinks to
+              whatever height is left once the fixed rows are laid out
+              (container query units, see below), so nothing overflows;
+            - the controls area has a fixed minimum height that holds every
+              usual state, so switching between them doesn't move the board;
+            - on desktop equal spacers above and below centre the group. On
+              mobile it is top-aligned. */}
+        <div className="w-full max-w-xl flex-1 flex flex-col items-center gap-2 lg:gap-3 min-h-0 justify-start pt-4 lg:pt-0 [container-type:inline-size]">
           <div aria-hidden className="hidden lg:block flex-1 min-h-0" />
 
           {/* Opening name banner */}
@@ -706,21 +711,24 @@ export default function TrainingClient({
             </p>
           </div>
 
-          {/* Board */}
+          {/* Board. The outer box is a size container: it starts as tall as
+              the column is wide (basis 100cqw) and shrinks when the column
+              is short; the board inside is the largest square that fits
+              (the smaller of the box's width and height). */}
           <div
-            className="flex-shrink-0 w-full"
-            style={{
-              maxWidth: "min(100%, calc(100dvh - var(--mobile-nav-h) - 280px))",
-            }}>
-            <Board
-              ref={boardRef}
-              playerColor={repertoireColor}
-              initialFen={viewFen}
-              trainingMode={effectiveNavPly === totalPlies && !showingAnswer}
-              showingAnswer={showingAnswer && effectiveNavPly >= totalPlies}
-              onTrainingMove={handleTrainingMove}
-              highlightSquare={isPreviewing ? null : feedbackSquare}
-            />
+            className="w-full min-h-0 grow-0 shrink basis-[100cqw] flex items-start lg:items-center justify-center [container-type:size]"
+            data-testid="board-box">
+            <div className="w-[min(100cqw,100cqh)] flex-shrink-0">
+              <Board
+                ref={boardRef}
+                playerColor={repertoireColor}
+                initialFen={viewFen}
+                trainingMode={effectiveNavPly === totalPlies && !showingAnswer}
+                showingAnswer={showingAnswer && effectiveNavPly >= totalPlies}
+                onTrainingMove={handleTrainingMove}
+                highlightSquare={isPreviewing ? null : feedbackSquare}
+              />
+            </div>
           </div>
 
           {/* Prior-moves navigation arrows. Only shown when the replayed
@@ -807,9 +815,14 @@ export default function TrainingClient({
             )}
           </div>
 
-          {/* Controls area: everything whose height changes per state
-              lives here, so it can't push the board (see above). */}
-          <div className="w-full flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 lg:gap-3">
+          {/* Controls area: everything whose height changes per state lives
+              here. Its minimum height holds Show Answer, the rating buttons
+              (mobile) and a one-line move note, so those don't move the
+              board; anything taller (a long note, editing one) shrinks the
+              board instead of overflowing. */}
+          <div
+            className="w-full flex-shrink-0 min-h-[7.5rem] lg:min-h-[3.75rem] flex flex-col gap-2 lg:gap-3"
+            data-testid="training-controls">
             {/* Main: Show Answer / Rating Buttons inline below board.
                 On desktop the slot is empty when the answer is shown (rating
                 UI lives in the sidebar). */}
@@ -883,6 +896,7 @@ export default function TrainingClient({
               </MoveNote>
             )}
           </div>
+          <div aria-hidden className="hidden lg:block flex-1 min-h-0" />
         </div>
       </div>
 

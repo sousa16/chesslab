@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ChevronLeft,
+  ExternalLink,
   Eye,
   Lightbulb,
   SkipForward,
@@ -30,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { PuzzleBoard, type PuzzleBoardHandle } from "@/components/PuzzleBoard";
 import { formatDrillLabel } from "@/lib/motifs";
 import { parsePuzzleMoves } from "@/lib/puzzleMoves";
+import { lichessAnalysisUrl } from "@/lib/lichessLink";
 
 interface PuzzleData {
   id: string;
@@ -308,6 +310,7 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
   }
 
   const movesArr = parsePuzzleMoves(puzzle.moves);
+  const lichessUrl = lichessAnalysisUrl(puzzle.fen, movesArr);
   const orientation = computeOrientation(puzzle.fen, movesArr[0]);
   const solutionSan = computeSolutionSan(puzzle.fen, movesArr);
 
@@ -432,6 +435,17 @@ export default function DrillSessionClient({ drillId }: { drillId: string }) {
                   Next
                   <ArrowRight size={14} className="ml-1.5" />
                 </Button>
+                {lichessUrl && (
+                  <a
+                    href={lichessUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open this position on the lichess analysis board"
+                    className="inline-flex items-center h-9 px-3 rounded-lg text-xs font-medium border bg-surface-2/60 border-border/50 text-muted-foreground hover:bg-surface-2 hover:text-foreground transition-colors">
+                    <ExternalLink size={14} className="mr-1.5" />
+                    Lichess
+                  </a>
+                )}
               </div>
               <div className="glass-card rounded-xl p-2.5 text-center w-full">
                 <p className="text-xs text-muted-foreground mb-1">Solution</p>

@@ -66,10 +66,10 @@ const SOLUTION_STEP_MS = 600;
 // Delay between user's correct move and the opponent's auto-reply so the
 // user can perceive their own move before the position shifts.
 const OPPONENT_REPLY_MS = 350;
-// Delay before the opponent's reply after a correct move: react-chessboard's
-// 300 ms slide of the user's piece, then a short pause, so the reply never
-// starts while the user's move is still landing.
-const REPLY_DELAY_MS = 550;
+// react-chessboard's piece slide (its default animationDurationInMs). After a
+// tapped move or a promotion pick the user's piece slides to its square, and
+// the opponent's reply waits for exactly that long, no more.
+const SLIDE_MS = 300;
 // Duration of the red flash when the user plays a wrong move.
 const WRONG_FLASH_MS = 450;
 // Duration of the green flash on a correct user move. Shorter than the
@@ -122,13 +122,17 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
     // Play-mode state: which user move we're waiting for. 0 = first user move
     // (the answer to moves[1]). userMoveIndex(stepIndex) → 1 + 2*stepIndex.
     const [playStep, setPlayStep] = useState(0);
-    // True for REPLY_DELAY_MS after a correct move that the opponent
-    // answers: the board shows the user's move on its own first, then the
-    // reply. Jumping straight to the reply animated both moves at once, and
-    // on a recapture the user's capture never showed: the piece taken and
-    // the user's piece just vanished while the opponent's piece slid in.
+    // True for SLIDE_MS after a correct tapped move (or promotion pick) that
+    // the opponent answers. Those moves slide on the board, and jumping
+    // straight to the reply animated both moves at once: on a recapture the
+    // user's capture never showed, the piece taken and the user's piece just
+    // vanished while the opponent's piece slid in. A dragged move needs no
+    // wait: the piece is already on its square when it's dropped, and
+    // react-chessboard animates only the reply.
     const [replyPending, setReplyPending] = useState(false);
     const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // Set while a tap plays the move, so tryUserMove knows it will slide.
+    const moveByTap = useRef(false);
     // Wrong-flash + correct-flash drive the red/green ring overlays. Two
     // separate booleans rather than a tri-state so they can briefly overlap
     // with state transitions without coupling animations.
@@ -442,12 +446,13 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
         // FEN update because the ring sits on the wrapper, not the squares.
         setCorrectFlash(true);
         setPlayStep(nextStep);
-        // The opponent answers this move: hold the reply back so the user's
-        // move animates on its own first.
-        if (playStep < totalOpponentReplies) {
+        // A tapped move or promotion pick slides into place: let it land
+        // before the opponent answers. A dragged move is already there.
+        const slides = moveByTap.current || Boolean(promotion);
+        if (slides && playStep < totalOpponentReplies) {
           if (replyTimer.current) clearTimeout(replyTimer.current);
           setReplyPending(true);
-          replyTimer.current = setTimeout(() => setReplyPending(false), REPLY_DELAY_MS);
+          replyTimer.current = setTimeout(() => setReplyPending(false), SLIDE_MS);
         }
         if (nextStep >= totalUserMoves) {
           setTimeout(() => onSolved?.(), OPPONENT_REPLY_MS);
@@ -637,7 +642,12 @@ export const PuzzleBoard = forwardRef<PuzzleBoardHandle, PuzzleBoardProps>(
       }
       if (selectedSquare && selectedSquare !== square && selectedTargets.includes(square)) {
         setSelection(null);
-        handlePieceDrop({ sourceSquare: selectedSquare, targetSquare: square });
+        moveByTap.current = true;
+        try {
+          handlePieceDrop({ sourceSquare: selectedSquare, targetSquare: square });
+        } finally {
+          moveByTap.current = false;
+        }
         return;
       }
       // Tapping the selected piece again, or a square it can't reach,

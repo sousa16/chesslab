@@ -27,6 +27,7 @@ import {
   ArrowRight,
   ChevronLeft,
   Cpu,
+  ExternalLink,
   Eye,
   Flame,
   Lightbulb,
@@ -55,6 +56,7 @@ import {
 } from "@/lib/motifs";
 import type { ReviewResponse } from "@/lib/sm2";
 import { parsePuzzleMoves } from "@/lib/puzzleMoves";
+import { lichessAnalysisUrl } from "@/lib/lichessLink";
 import {
   MAX_RATING,
   MIN_RATING,
@@ -571,6 +573,7 @@ export default function TacticsClient() {
   }
 
   const movesArr = parsePuzzleMoves(puzzle.moves);
+  const lichessUrl = lichessAnalysisUrl(puzzle.fen, movesArr);
   const orientation = computeOrientation(puzzle.fen, movesArr[0]);
   const solutionSan = computeSolutionSan(puzzle.fen, movesArr);
 
@@ -704,6 +707,17 @@ export default function TacticsClient() {
                   <Cpu size={14} className="mr-1.5" />
                   {analysisOn ? "Stop" : "Analyze"}
                 </Button>
+                {lichessUrl && (
+                  <a
+                    href={lichessUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open this position on the lichess analysis board"
+                    className="inline-flex items-center h-9 px-3 rounded-lg text-xs font-medium border bg-surface-2/60 border-border/50 text-muted-foreground hover:bg-surface-2 hover:text-foreground transition-colors">
+                    <ExternalLink size={14} className="mr-1.5" />
+                    Lichess
+                  </a>
+                )}
               </div>
               <div className="glass-card rounded-xl p-2.5 text-center">
                 <p className="text-xs text-muted-foreground mb-1">Solution</p>

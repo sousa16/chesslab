@@ -209,12 +209,16 @@ describe("PuzzleBoard", () => {
   });
 
   describe("opponent reply", () => {
-    it("shows the user's move on its own before the opponent answers", () => {
+    const MOVES = ["e2e4", "e7e5", "g1f3", "b8c6"]; // 1.e4; ...e5 Nf3 ...Nc6
+    const AFTER_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+    const AFTER_NF3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+    const position = () =>
+      screen.getByTestId("chessboard").getAttribute("data-position") ?? "";
+    const start = () => {
       renderWithProviders(
         <PuzzleBoard
           initialFen={FEN_START}
-          // setup 1.e4; black plays ...e5, white answers Nf3, black ...Nc6
-          moves={["e2e4", "e7e5", "g1f3", "b8c6"]}
+          moves={MOVES}
           revealSolution={false}
           orientation="black"
           playMode
@@ -223,26 +227,34 @@ describe("PuzzleBoard", () => {
       act(() => {
         jest.advanceTimersByTime(1000);
       });
-      const position = () =>
-        screen.getByTestId("chessboard").getAttribute("data-position") ?? "";
+    };
+
+    it("answers a dragged move at once: the dropped piece is already in place", () => {
+      start();
       act(() => {
         lastBoardOptions().onPieceDrop?.({ sourceSquare: "e7", targetSquare: "e5" });
       });
-      // Only ...e5 is on the board: the knight is still on g1, White to move.
-      expect(position()).toBe(
-        "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
-      );
-      // No moves while the reply is on its way.
+      expect(position()).toBe(AFTER_NF3);
+    });
+
+    it("lets a tapped move slide in before the opponent answers", () => {
+      start();
+      act(() => {
+        lastBoardOptions().onSquareClick?.({ square: "e7" });
+      });
+      act(() => {
+        lastBoardOptions().onSquareClick?.({ square: "e5" });
+      });
+      // Only ...e5 is on the board while it slides; no moves meanwhile.
+      expect(position()).toBe(AFTER_E5);
       act(() => {
         lastBoardOptions().onPieceDrop?.({ sourceSquare: "b8", targetSquare: "c6" });
       });
-      expect(position()).toContain(" w ");
+      expect(position()).toBe(AFTER_E5);
       act(() => {
-        jest.advanceTimersByTime(600);
+        jest.advanceTimersByTime(300);
       });
-      expect(position()).toBe(
-        "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
-      );
+      expect(position()).toBe(AFTER_NF3);
     });
   });
 

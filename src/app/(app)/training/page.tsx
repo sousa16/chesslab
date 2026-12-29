@@ -12,6 +12,7 @@ interface TrainingPageProps {
     line?: string;
     family?: string;
     mode?: string;
+    from?: string;
   }>;
 }
 
@@ -195,5 +196,11 @@ export default async function TrainingPage({
     }),
   };
 
-  return <TrainingClient user={enriched} mode={mode} />;
+  return (
+    <TrainingClient
+      user={enriched}
+      mode={mode}
+      returnTo={params.from === "plan" ? "plan" : "home"}
+    />
+  );
 }

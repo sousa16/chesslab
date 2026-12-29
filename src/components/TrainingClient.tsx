@@ -10,6 +10,8 @@ import {
   Flame,
   RotateCcw,
   Trophy,
+  Home,
+  ListChecks,
   GraduationCap,
   Dumbbell,
 } from "lucide-react";
@@ -73,6 +75,9 @@ interface User {
 interface TrainingClientProps {
   user: User;
   mode?: "review" | "practice"; // review = SRS updates, practice = no SRS updates
+  // Where Back goes: the training plan when the session was started from
+  // one of its items, otherwise Home.
+  returnTo?: "plan" | "home";
 }
 
 /**
@@ -91,6 +96,7 @@ function fenKey(fen: string | undefined | null): string {
 export default function TrainingClient({
   user,
   mode = "review",
+  returnTo = "home",
 }: TrainingClientProps) {
   const router = useRouter();
   const [, navigate] = useNavTransition();
@@ -106,6 +112,9 @@ export default function TrainingClient({
     color: "correct" | "incorrect";
   } | null>(null);
   const [sessionComplete, setSessionComplete] = useState(false);
+  // True after "Practice again": a repeat run is a pure refresher and
+  // writes no SRS reviews, so a card isn't rated twice in one visit.
+  const [repeatRun, setRepeatRun] = useState(false);
   // Notes edited this session (entry id → note), over the page-load data.
   const [noteEdits, setNoteEdits] = useState<Record<string, string | null>>({});
   // A correct move whose entry has a note pauses on the note until Continue.
@@ -197,7 +206,24 @@ export default function TrainingClient({
   // route would just force an unneeded server re-render and make
   // back-from-training laggy. The transition drives the global
   // progress bar so the user sees feedback the moment they tap back.
-  const handleBack = () => navigate("/home");
+  const handleBack = () => navigate(returnTo === "plan" ? "/plan" : "/home");
+  const goHome = () => navigate("/home");
+
+  // Run the same positions again from the start, without SRS writes.
+  const practiceAgain = () => {
+    const first = repertoires.findIndex((r) => r.entries.length > 0);
+    setCurrentRepertoireIndex(first >= 0 ? first : 0);
+    setCurrentCardIndex(0);
+    setNavPly(null);
+    setShowingAnswer(false);
+    setNoteContinue(false);
+    setFeedbackSquare(null);
+    setFeedback("");
+    setStreak(0);
+    setRepeatRun(true);
+    setSessionComplete(false);
+    resetCardTimer();
+  };
 
   const currentEntry = currentRepertoire?.entries[currentCardIndex];
   const currentNote = currentEntry
@@ -460,7 +486,7 @@ export default function TrainingClient({
         // write for cards the user nailed; in practice mode we still write
         // for cards that are due so Learn All counts toward SRS. Non-due
         // practice cards stay a pure refresher.
-        const shouldWriteSRS = !isPracticeMode || currentEntry.isDue;
+        const shouldWriteSRS = !repeatRun && (!isPracticeMode || currentEntry.isDue);
         if (shouldWriteSRS) {
           submitReview(
             currentEntry.id,
@@ -498,7 +524,7 @@ export default function TrainingClient({
 
       return isCorrect;
     },
-    [currentEntry, currentNote, noteContinue, showingAnswer, isPracticeMode, submitReview, getTimeSpentMs],
+    [currentEntry, currentNote, noteContinue, showingAnswer, isPracticeMode, repeatRun, submitReview, getTimeSpentMs],
   );
 
   const handleShowAnswer = () => {
@@ -565,7 +591,7 @@ export default function TrainingClient({
     // Review mode always writes; practice mode writes only for cards that
     // were due at page load (Learn All shouldn't bump intervals on cards
     // that weren't yet due — that would defeat the schedule).
-    if (isPracticeMode && !isDue) {
+    if (repeatRun || (isPracticeMode && !isDue)) {
       return;
     }
 
@@ -599,7 +625,7 @@ export default function TrainingClient({
                 : "No cards to review right now. Add new positions to your repertoire or come back later."}
             </p>
             <Button onClick={handleBack} className="mt-4 btn-primary-gradient">
-              Back to Home
+              {returnTo === "plan" ? "Back to plan" : "Back to Home"}
             </Button>
           </div>
         </div>
@@ -621,11 +647,33 @@ export default function TrainingClient({
               Session Complete!
             </h2>
             <p className="text-sm lg:text-base text-muted-foreground">
-              You reviewed {totalCards} position{totalCards !== 1 ? "s" : ""}.
+              You {isPracticeMode || repeatRun ? "practised" : "reviewed"} {totalCards} position
+              {totalCards !== 1 ? "s" : ""}.
             </p>
-            <Button onClick={handleBack} className="mt-4 btn-primary-gradient">
-              Back to Home
-            </Button>
+            <div className="mt-4 flex flex-col sm:flex-row items-center justify-center gap-2">
+              <Button
+                onClick={practiceAgain}
+                variant={returnTo === "plan" ? "outline" : "default"}
+                className={returnTo === "plan" ? "w-48" : "w-48 btn-primary-gradient"}>
+                <RotateCcw className="w-4 h-4 mr-1.5" />
+                Practice again
+              </Button>
+              {returnTo === "plan" && (
+                <Button onClick={handleBack} className="w-48 btn-primary-gradient">
+                  <ListChecks className="w-4 h-4 mr-1.5" />
+                  Back to plan
+                </Button>
+              )}
+              <Button onClick={goHome} variant="outline" className="w-48">
+                <Home className="w-4 h-4 mr-1.5" />
+                Home
+              </Button>
+            </div>
+            {repeatRun && (
+              <p className="text-xs text-muted-foreground">
+                Repeat runs don&apos;t change your review schedule.
+              </p>
+            )}
           </div>
         </div>
       </div>

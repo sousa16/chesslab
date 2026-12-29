@@ -250,6 +250,15 @@ describe("TrainingClient Component", () => {
 
       expect(mockPush).toHaveBeenCalledWith("/home");
     });
+
+    it("goes back to the plan when started from it", () => {
+      renderWithProviders(<TrainingClient user={mockUser} returnTo="plan" />);
+      const sidebarBackButton = screen
+        .getAllByRole("button")
+        .find((btn) => btn.closest("aside") !== null);
+      fireEvent.click(sidebarBackButton!);
+      expect(mockPush).toHaveBeenCalledWith("/plan");
+    });
   });
 
   describe("Session Completion", () => {
@@ -275,6 +284,61 @@ describe("TrainingClient Component", () => {
       await waitFor(() => {
         expect(screen.getByText("Session Complete!")).toBeInTheDocument();
       });
+    });
+
+    const oneCard = () => ({
+      id: "user-1",
+      repertoires: [
+        {
+          id: "rep-1",
+          color: "White",
+          entries: [mockUser.repertoires[0].entries[0]],
+        },
+      ],
+    });
+    const finishCard = async () => {
+      fireEvent.click(screen.getByText("Show Answer"));
+      fireEvent.click(screen.getAllByText("Good")[0]);
+      await waitFor(() => {
+        expect(screen.getByText("Session Complete!")).toBeInTheDocument();
+      });
+    };
+    const reviewCalls = () =>
+      (global.fetch as jest.Mock).mock.calls.filter(
+        ([url]) => url === "/api/repertoire-entries/review",
+      ).length;
+
+    it("runs the same positions again without rating them twice", async () => {
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({}) });
+      renderWithProviders(<TrainingClient user={oneCard()} />);
+      await finishCard();
+      const afterFirstRun = reviewCalls();
+      expect(afterFirstRun).toBe(1);
+
+      fireEvent.click(screen.getByText("Practice again"));
+      expect(screen.getByText("Show Answer")).toBeInTheDocument();
+      await finishCard();
+      expect(reviewCalls()).toBe(afterFirstRun);
+      expect(screen.getByText(/don't change your review schedule/)).toBeInTheDocument();
+    });
+
+    it("offers Back to plan and Home when started from the plan", async () => {
+      renderWithProviders(
+        <TrainingClient user={oneCard()} mode="practice" returnTo="plan" />,
+      );
+      await finishCard();
+      fireEvent.click(screen.getByText("Back to plan"));
+      expect(mockPush).toHaveBeenCalledWith("/plan");
+      fireEvent.click(screen.getByText("Home"));
+      expect(mockPush).toHaveBeenCalledWith("/home");
+    });
+
+    it("has no Back to plan button when not started from the plan", async () => {
+      renderWithProviders(<TrainingClient user={oneCard()} mode="practice" />);
+      await finishCard();
+      expect(screen.queryByText("Back to plan")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText("Home"));
+      expect(mockPush).toHaveBeenCalledWith("/home");
     });
   });
 

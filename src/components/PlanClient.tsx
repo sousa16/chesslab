@@ -290,7 +290,9 @@ export default function PlanClient() {
     if (item.minutes || item.targetCount) startPlanTimer(item);
     const href = startHref(item);
     if (!href) return;
-    if (href.startsWith("/")) router.push(href);
+    // Tell the page it was opened from the plan, so its back button and
+    // end screen return here instead of to Home.
+    if (href.startsWith("/")) router.push(`${href}${href.includes("?") ? "&" : "?"}from=plan`);
     else window.open(href, "_blank", "noopener,noreferrer");
   };
 

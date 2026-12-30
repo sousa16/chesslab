@@ -19,7 +19,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { CUSTOM_DRILL_MOTIF, isCanonicalMotif } from "@/lib/motifs";
+import { CUSTOM_DRILL_MOTIF, isDrillMotif } from "@/lib/motifs";
 import { pickDrillPuzzles } from "@/lib/drillSelection";
 
 const ALLOWED_SIZES = new Set([20, 50, 100]);
@@ -71,9 +71,9 @@ export async function POST(request: NextRequest) {
     const motif = typeof body.motif === "string" ? body.motif : null;
     const size = typeof body.size === "number" ? body.size : null;
 
-    if (!motif || (motif !== "mixed" && !isCanonicalMotif(motif))) {
+    if (!motif || !isDrillMotif(motif)) {
       return NextResponse.json(
-        { error: "motif must be 'mixed' or a canonical motif name" },
+        { error: "motif must be 'mixed', a canonical motif name or 'mate'" },
         { status: 400 },
       );
     }

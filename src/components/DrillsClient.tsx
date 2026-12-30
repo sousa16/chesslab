@@ -19,6 +19,8 @@ import { useNavTransition } from "@/components/NavProgress";
 import { Button } from "@/components/ui/button";
 import {
   CANONICAL_MOTIFS,
+  DRILL_EXTRA_LABELS,
+  DRILL_EXTRA_MOTIFS,
   MOTIF_LABELS,
   formatDrillLabel,
 } from "@/lib/motifs";
@@ -166,6 +168,11 @@ export default function DrillsClient() {
                 onChange={(e) => setMotif(e.target.value)}
                 className="w-full h-9 px-3 rounded-lg bg-surface-2 border border-border/50 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50">
                 <option value="mixed">Mixed (any motif)</option>
+                {DRILL_EXTRA_MOTIFS.map((m) => (
+                  <option key={m} value={m}>
+                    {DRILL_EXTRA_LABELS[m]} (any mate)
+                  </option>
+                ))}
                 {CANONICAL_MOTIFS.map((m) => (
                   <option key={m} value={m}>
                     {MOTIF_LABELS[m]}

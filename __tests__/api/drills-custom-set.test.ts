@@ -94,6 +94,37 @@ describe("POST /api/drills for a custom set", () => {
   });
 });
 
+describe("POST /api/drills for a mate drill", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSession.mockResolvedValue({ user: { id: "user-1" } } as never);
+    mp.userPuzzlePrefs.upsert.mockResolvedValue({ currentTargetRating: 1800 });
+    mp.drillSession.create.mockImplementation(({ data }) =>
+      Promise.resolve(fakeDrill(data)),
+    );
+  });
+
+  it("builds a drill from puzzles tagged mate", async () => {
+    mp.$queryRaw.mockResolvedValue(
+      Array.from({ length: 20 }, (_, i) => ({ id: `p${i}` })),
+    );
+    const res = await post({ motif: "mate", size: 20 });
+    expect(res.status).toBe(200);
+    expect(mp.drillSession.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ motif: "mate", size: 20 }),
+    });
+    // Filtered on the "mate" theme, anchored on the user's target rating
+    // (there's no per-motif rating row for a drill-only motif).
+    const [, themes] = mp.$queryRaw.mock.calls[0];
+    expect(themes).toEqual(["mate"]);
+    expect(mp.userMotifRating.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("still rejects an unknown motif", async () => {
+    expect((await post({ motif: "mateIn7", size: 20 })).status).toBe(400);
+  });
+});
+
 describe("pickDrillPuzzles", () => {
   it("never picks custom puzzles for motif or mixed drills", async () => {
     mp.userPuzzlePrefs.upsert.mockResolvedValue({ currentTargetRating: 1500 });
